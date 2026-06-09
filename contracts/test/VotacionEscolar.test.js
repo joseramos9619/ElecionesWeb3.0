@@ -1,7 +1,5 @@
-import { expect } from "chai";
-import hre from "hardhat";
-
-const { ethers } = hre;
+const { expect } = require("chai");
+const { ethers } = require("hardhat");
 
 describe("VotacionEscolar", function () {
   it("debe desplegarse correctamente", async function () {
