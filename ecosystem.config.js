@@ -3,9 +3,10 @@ module.exports = {
     {
       name: "contracts",
       script: "npm",
-      args: "run test",
+      args: "run node",
       cwd: "./contracts",
-      ignore_watch: ["node_modules", "dist"]
+      // El nodo no guarda datos: un reinicio automático borraría el contrato sin avisar
+      autorestart: false
     },
     {
       name: "frontend",
