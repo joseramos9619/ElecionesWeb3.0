@@ -1,6 +1,6 @@
 const AVATARES = ["🎓", "📚", "🏆", "🌟", "🎯", "💡", "🔬", "🎨"];
 
-export default function ResultadosView({ estado, onVolver, esAdmin, votoReciente }) {
+export default function ResultadosView({ estado, onVolver, votoReciente }) {
   const { cuenta, candidatos, urnasCerradas } = estado;
 
   const totalVotos = candidatos.reduce((s, c) => s + c.votos, 0);

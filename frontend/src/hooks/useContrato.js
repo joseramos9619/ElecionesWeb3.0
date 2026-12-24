@@ -43,16 +43,11 @@ export function useContrato() {
 
       const instance = new ethers.Contract(CONTRATO_ADDRESS, CONTRATO_ABI, signer);
       setContrato(instance);
+      await cargarEstado(instance, cuentaActual);
     } catch (e) {
       setError(parsearError(e));
     }
   };
-
-  // Recargar estado del contrato cada vez que cambia la cuenta o el contrato
-  useEffect(() => {
-    if (!contrato || !cuenta) return;
-    cargarEstado(contrato, cuenta);
-  }, [contrato, cuenta]);
 
   // Detectar cambio de cuenta en MetaMask
   useEffect(() => {

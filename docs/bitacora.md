@@ -13,7 +13,18 @@ Formato de cada entrada:
 
 ---
 
-## 2026-12-24
+## 2026-12-24 (#2, errores de lint)
+
+**Hecho:**
+
+- #1 mergeado (PR #12), con `develop`, los issues y el tablero publicados en GitHub.
+- #2 en la rama `feature/2-errores-lint`: `npm run lint` termina sin errores ni avisos, sin cambios de comportamiento.
+
+**Pendiente:**
+
+- Abrir el PR del #2 y seguir con el #3 (despliegue local).
+
+## 2026-12-24 (#1, flujo de trabajo)
 
 **Hecho:**
 
@@ -26,5 +37,4 @@ Formato de cada entrada:
 
 **Pendiente:**
 
-- Publicar `develop` y cargar etiquetas, milestones, issues y tablero con `scripts/github-setup.sh --aplicar`.
-- Corregir los 2 errores actuales de `npm run lint` en el frontend.
+- Corregir los errores de lint del frontend (#2).
