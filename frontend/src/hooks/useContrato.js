@@ -58,22 +58,18 @@ export function useContrato() {
   }, []);
 
   async function cargarEstado(c, cuentaActual) {
-    try {
-      const [admin, cerradas, listaCandidatos, autorizado, voto] = await Promise.all([
-        c.admin(),
-        c.urnasCerradas(),
-        c.obtenerCandidatos(),
-        c.votantesAutorizados(cuentaActual),
-        c.yaVoto(cuentaActual),
-      ]);
-      setAdminAddr(admin.toLowerCase());
-      setUrnasCerradas(cerradas);
-      setCandidatos(normalizarCandidatos(listaCandidatos));
-      setEstaAutorizado(autorizado);
-      setYaVoto(voto);
-    } catch (e) {
-      setError("Error leyendo contrato: " + parsearError(e));
-    }
+    const [admin, cerradas, listaCandidatos, autorizado, voto] = await Promise.all([
+      c.admin(),
+      c.urnasCerradas(),
+      c.obtenerCandidatos(),
+      c.votantesAutorizados(cuentaActual),
+      c.yaVoto(cuentaActual),
+    ]);
+    setAdminAddr(admin.toLowerCase());
+    setUrnasCerradas(cerradas);
+    setCandidatos(normalizarCandidatos(listaCandidatos));
+    setEstaAutorizado(autorizado);
+    setYaVoto(voto);
   }
 
   function normalizarCandidatos(lista) {
@@ -92,7 +88,12 @@ export function useContrato() {
       const tx = await fn();
       await tx.wait();
       setTxExitosa(mensajeExito);
-      await cargarEstado(contrato, cuenta);
+      try {
+        await cargarEstado(contrato, cuenta);
+      } catch (e) {
+        console.error(e);
+        setError("La operación se guardó, pero no pudimos actualizar los datos. No la repitas: recarga la página.");
+      }
     } catch (e) {
       setError(parsearError(e));
     } finally {
