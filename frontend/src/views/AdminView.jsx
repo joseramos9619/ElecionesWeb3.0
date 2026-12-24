@@ -51,7 +51,6 @@ export default function AdminView({ estado }) {
       <ResultadosView
         estado={estado}
         onVolver={() => setVistaActiva("admin")}
-        esAdmin
       />
     );
   }

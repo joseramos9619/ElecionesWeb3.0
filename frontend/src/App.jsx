@@ -2,7 +2,6 @@ import { useContrato } from "./hooks/useContrato";
 import ConectarView from "./views/ConectarView";
 import AdminView from "./views/AdminView";
 import VotarView from "./views/VotarView";
-import ResultadosView from "./views/ResultadosView";
 import "./App.css";
 
 export default function App() {
