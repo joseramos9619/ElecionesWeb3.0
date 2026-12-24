@@ -1,0 +1,93 @@
+{
+  "proyecto": "Elecciones Web3 - Gestion",
+  "labels": [
+    { "name": "tipo:funcionalidad", "color": "1D76DB", "description": "Algo nuevo que el sistema debe hacer" },
+    { "name": "tipo:error", "color": "D73A4A", "description": "Algo que no funciona como debería" },
+    { "name": "tipo:tarea", "color": "BFD4F2", "description": "Configuración o trabajo técnico" },
+    { "name": "tipo:docs", "color": "0075CA", "description": "Documentación" },
+    { "name": "prioridad:alta", "color": "B60205", "description": "Bloquea otras tareas o el uso del sistema" },
+    { "name": "prioridad:media", "color": "FBCA04", "description": "Importante, pero no bloquea" },
+    { "name": "prioridad:baja", "color": "C2E0C6", "description": "Puede esperar" },
+    { "name": "modulo:general", "color": "EDEDED", "description": "Base del proyecto" },
+    { "name": "modulo:contrato", "color": "5319E7", "description": "Contrato inteligente y sus pruebas" },
+    { "name": "modulo:wallet", "color": "F9D0C4", "description": "Conexión con MetaMask, cuenta y red" },
+    { "name": "modulo:admin", "color": "0E8A16", "description": "Candidatos, votantes y cierre de urnas" },
+    { "name": "modulo:votacion", "color": "006B75", "description": "Emisión del voto" },
+    { "name": "modulo:resultados", "color": "E99695", "description": "Conteo y ganador" },
+    { "name": "modulo:despliegue", "color": "C5DEF5", "description": "Publicación del contrato y de la web" }
+  ],
+  "milestones": [
+    { "title": "Fase 0 - Base del proyecto", "description": "Flujo de trabajo, documentación y herramientas funcionando sin errores." },
+    { "title": "Fase 1 - Votación confiable", "description": "Errores claros, red validada, empates bien resueltos y pruebas del frontend." },
+    { "title": "Fase 2 - Despliegue público", "description": "Contrato en Sepolia y web publicada." },
+    { "title": "Fase 3 - Privacidad del voto", "description": "Decidir e implementar cómo proteger el secreto del voto." }
+  ],
+  "issues": [
+    {
+      "title": "Adoptar el flujo de trabajo y documentar el proyecto",
+      "milestone": "Fase 0 - Base del proyecto",
+      "labels": ["tipo:docs", "modulo:general", "prioridad:alta"],
+      "body": "Aplicar el flujo descrito en `CONTRIBUTING.md`.\n\n## Criterios de aceptación\n- [ ] Rama `develop` publicada\n- [ ] CONTRIBUTING, roadmap, bitácora, CHANGELOG y plantillas en el repositorio\n- [ ] README con propósito, puesta en marcha y limitaciones"
+    },
+    {
+      "title": "Corregir los errores de lint del frontend",
+      "milestone": "Fase 0 - Base del proyecto",
+      "labels": ["tipo:tarea", "modulo:general", "prioridad:alta"],
+      "body": "`npm run lint` falla por `ResultadosView` sin usar en `App.jsx` y `esAdmin` sin usar en `ResultadosView.jsx`. También avisa de una dependencia faltante en un `useEffect` de `useContrato.js`.\n\n## Criterios de aceptación\n- [ ] `npm run lint` termina sin errores ni avisos\n- [ ] La aplicación se comporta igual"
+    },
+    {
+      "title": "Unificar el despliegue local con un nodo persistente",
+      "milestone": "Fase 0 - Base del proyecto",
+      "labels": ["tipo:error", "modulo:despliegue", "prioridad:alta"],
+      "body": "`npm run deploy:local` despliega en la red en memoria de Hardhat y el contrato desaparece al terminar. Además, la app `contracts` de PM2 ejecuta las pruebas en vez de un nodo.\n\n## Criterios de aceptación\n- [ ] `npm run deploy:local` despliega en el nodo de `npm run node`\n- [ ] `ecosystem.config.js` levanta el nodo local\n- [ ] README actualizado"
+    },
+    {
+      "title": "Mostrar los errores de conexión en lugar de \"Sin acceso\"",
+      "milestone": "Fase 1 - Votación confiable",
+      "labels": ["tipo:error", "modulo:wallet", "prioridad:alta"],
+      "body": "Si falta `VITE_CONTRACT_ADDRESS`, la red es incorrecta o el contrato aún se está leyendo, la app muestra \"Sin acceso\".\n\n## Criterios de aceptación\n- [ ] Hay un estado de carga mientras se lee el contrato\n- [ ] Los errores de configuración y lectura se muestran con su mensaje\n- [ ] \"Sin acceso\" solo aparece cuando la wallet no está autorizada"
+    },
+    {
+      "title": "Validar la red de MetaMask",
+      "milestone": "Fase 1 - Votación confiable",
+      "labels": ["tipo:funcionalidad", "modulo:wallet", "prioridad:alta"],
+      "body": "## Criterios de aceptación\n- [ ] La red esperada es configurable\n- [ ] La app avisa si MetaMask está en otra red y ofrece cambiarla\n- [ ] La app reacciona al cambio de red"
+    },
+    {
+      "title": "Resolver empates y elecciones sin votos en los resultados",
+      "milestone": "Fase 1 - Votación confiable",
+      "labels": ["tipo:error", "modulo:resultados", "prioridad:alta"],
+      "body": "Con las urnas cerradas, la app declara ganador al primer candidato registrado cuando hay empate o cuando nadie votó.\n\n## Criterios de aceptación\n- [ ] Un empate se muestra como empate, con todos los candidatos empatados\n- [ ] Sin votos no se anuncia ganador"
+    },
+    {
+      "title": "Agregar pruebas al frontend",
+      "milestone": "Fase 1 - Votación confiable",
+      "labels": ["tipo:tarea", "modulo:general", "prioridad:media"],
+      "body": "## Criterios de aceptación\n- [ ] Herramienta de pruebas configurada y script `npm test`\n- [ ] Pruebas de la vista que ve cada rol\n- [ ] Pruebas de resultados: ganador, empate y sin votos"
+    },
+    {
+      "title": "Actualizar los resultados con los eventos del contrato",
+      "milestone": "Fase 1 - Votación confiable",
+      "labels": ["tipo:funcionalidad", "modulo:resultados", "prioridad:media"],
+      "body": "La pantalla dice \"en vivo\", pero solo se actualiza al recargar.\n\n## Criterios de aceptación\n- [ ] El conteo cambia al recibir `VotoEmitido`\n- [ ] El cierre se refleja al recibir `UrnasCerradas`"
+    },
+    {
+      "title": "Desplegar el contrato en Sepolia",
+      "milestone": "Fase 2 - Despliegue público",
+      "labels": ["tipo:tarea", "modulo:despliegue", "prioridad:media"],
+      "body": "## Criterios de aceptación\n- [ ] Contrato desplegado en Sepolia con una wallet exclusiva para pruebas\n- [ ] Dirección del contrato documentada\n- [ ] Código verificado en el explorador"
+    },
+    {
+      "title": "Publicar la aplicación web",
+      "milestone": "Fase 2 - Despliegue público",
+      "labels": ["tipo:tarea", "modulo:despliegue", "prioridad:media"],
+      "body": "## Criterios de aceptación\n- [ ] Alojamiento elegido y anotado en `docs/decisiones/`\n- [ ] Web publicada y conectada al contrato de Sepolia\n- [ ] Pasos documentados en el README"
+    },
+    {
+      "title": "Decidir cómo proteger el secreto del voto",
+      "milestone": "Fase 3 - Privacidad del voto",
+      "labels": ["tipo:tarea", "modulo:contrato", "prioridad:alta"],
+      "body": "La transacción de `emitirVoto` muestra públicamente la wallet y el candidato elegido, aunque el evento omita la dirección.\n\n## Criterios de aceptación\n- [ ] Alternativas comparadas, con sus costos y limitaciones\n- [ ] Decisión anotada en `docs/decisiones/`\n- [ ] Issues de implementación creados"
+    }
+  ]
+}
