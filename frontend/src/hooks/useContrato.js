@@ -22,6 +22,7 @@ export function useContrato() {
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState(null);
   const [txExitosa, setTxExitosa] = useState(null);
+  const [pasoConexion, setPasoConexion] = useState(null); // null | "wallet" | "contrato"
 
   const conectarWallet = async () => {
     setError(null);
@@ -29,23 +30,26 @@ export function useContrato() {
       setError("MetaMask no detectado. Instálalo en metamask.io");
       return;
     }
+    if (!CONTRATO_ADDRESS) {
+      setError("VITE_CONTRACT_ADDRESS no configurado en .env");
+      return;
+    }
     try {
+      setPasoConexion("wallet");
       const provider = new ethers.BrowserProvider(window.ethereum);
       await provider.send("eth_requestAccounts", []);
       const signer = await provider.getSigner();
       const cuentaActual = (await signer.getAddress()).toLowerCase();
-      setCuenta(cuentaActual);
 
-      if (!CONTRATO_ADDRESS) {
-        setError("VITE_CONTRACT_ADDRESS no configurado en .env");
-        return;
-      }
-
+      setPasoConexion("contrato");
       const instance = new ethers.Contract(CONTRATO_ADDRESS, CONTRATO_ABI, signer);
-      setContrato(instance);
       await cargarEstado(instance, cuentaActual);
+      setContrato(instance);
+      setCuenta(cuentaActual);
     } catch (e) {
       setError(parsearError(e));
+    } finally {
+      setPasoConexion(null);
     }
   };
 
@@ -137,6 +141,7 @@ export function useContrato() {
     cargando,
     error,
     txExitosa,
+    pasoConexion,
     conectarWallet,
     registrarCandidato,
     autorizarVotante,
