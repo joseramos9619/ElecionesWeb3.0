@@ -6,10 +6,10 @@ import "./App.css";
 
 export default function App() {
   const estado = useContrato();
-  const { cuenta, esAdmin, estaAutorizado, yaVoto, error, conectarWallet } = estado;
+  const { cuenta, esAdmin, estaAutorizado, yaVoto, error, pasoConexion, conectarWallet } = estado;
 
   if (!cuenta) {
-    return <ConectarView onConectar={conectarWallet} error={error} />;
+    return <ConectarView onConectar={conectarWallet} error={error} pasoConexion={pasoConexion} />;
   }
 
   if (esAdmin) {

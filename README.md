@@ -79,7 +79,7 @@ Navegador (React) → MetaMask → Red Ethereum → VotacionEscolar.sol
 
    Necesita que el nodo del paso anterior esté en marcha.
 
-4. **Configura la dirección del contrato.** Desde la raíz, crea el archivo `.env` y pon en `VITE_CONTRACT_ADDRESS` la dirección que mostró el paso anterior:
+4. **Configura la dirección del contrato.** Desde la raíz, crea el archivo `frontend/.env` y pon en `VITE_CONTRACT_ADDRESS` la dirección que mostró el paso anterior:
 
    ```bash
    cp frontend/.env.example frontend/.env
@@ -155,13 +155,16 @@ Si cambias las funciones o los eventos del contrato, actualiza también el ABI d
 
 - **Empates:** con las urnas cerradas, la web muestra como ganador al primer candidato registrado entre los empatados, incluso si nadie votó. El conteo sí es correcto.
 - **Resultados:** aunque la pantalla dice «en vivo», los votos de otras personas solo aparecen al recargar la página.
-- **Red:** la web no comprueba que MetaMask esté en la red correcta.
+- **Red:** la web no comprueba que MetaMask esté en la red correcta. Si en la red elegida no hay contrato en la dirección configurada, avisa con «No encontramos la elección en esta red»; si hay otro contrato en esa misma dirección, no lo detecta. La validación de la red está en el #5.
 - **Costo:** cada voto es una transacción, así que cada votante necesita fondos para el gas de la red que se use.
 
 ## Problemas frecuentes
 
-- **Aparece «Sin acceso» con la cuenta administradora.** Suele ser un problema de configuración: comprueba que MetaMask está en la red `31337`, que `VITE_CONTRACT_ADDRESS` es correcta y que reiniciaste Vite después de cambiar el `.env`.
-- **Todo dejó de funcionar al reiniciar la blockchain local.** El nodo no guarda datos. Despliega el contrato de nuevo y revisa la dirección. Si MetaMask rechaza las transacciones, borra los datos de actividad de la cuenta en su configuración avanzada.
+- **Aparece «Falta configurar la elección».** `VITE_CONTRACT_ADDRESS` está vacía o no es una dirección válida. Este aviso sale antes de abrir MetaMask. Pon en `frontend/.env` la dirección que mostró `npm run deploy:local` y reinicia Vite.
+- **Aparece «No encontramos la elección en esta red».** La dirección de `VITE_CONTRACT_ADDRESS` no tiene contrato en la red que usa MetaMask. Comprueba que MetaMask está en la red `31337`. Si ya lo está, es posible que el nodo se haya reiniciado: despliega el contrato de nuevo y actualiza la dirección.
+- **Aparece «No pudimos leer la elección».** No se pudo leer el contrato en la red elegida. Comprueba que el nodo (`npm run node`) sigue en marcha, que MetaMask usa la red `31337` y que la dirección es la actual. Después pulsa «Reintentar».
+- **«Sin acceso»** solo aparece cuando la wallet conectada no está autorizada ni ha votado. Si ves esa pantalla, comunica la dirección que muestra al administrador. Los errores de conexión ya no se muestran así: aparecen en la pantalla de conexión, con «Reintentar». La cuenta administradora nunca ve «Sin acceso», porque entra siempre al panel administrativo.
+- **Todo dejó de funcionar al reiniciar la blockchain local.** El nodo no guarda datos. Despliega el contrato de nuevo, actualiza `VITE_CONTRACT_ADDRESS` y reinicia Vite. Si MetaMask rechaza las transacciones, borra los datos de actividad de la cuenta en su configuración avanzada.
 
 ## Contribuir
 
