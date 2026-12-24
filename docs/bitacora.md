@@ -13,6 +13,24 @@ Formato de cada entrada:
 
 ---
 
+## 2026-12-24 (#3, despliegue local)
+
+**Hecho:**
+
+- #2 mergeado en el PR #13.
+- #3 en la rama `bugfix/3-despliegue-local`: `npm run deploy:local` despliega en el nodo de `npm run node`, en lugar de una red en memoria que desaparecía. En PM2, la app `contracts` levanta el nodo en vez de ejecutar las pruebas.
+- README y CHANGELOG actualizados: puesta en marcha con `deploy:local`, sección de PM2 y arreglos en `[Sin publicar]`.
+
+**Decisiones:**
+
+- La app `contracts` de PM2 tiene `autorestart: false`: un reinicio automático borraría la blockchain y el contrato desplegado sin avisar.
+- El despliegue sigue siendo manual, porque hay que copiar la dirección del contrato en `frontend/.env`.
+
+**Pendiente:**
+
+- Abrir el PR del #3.
+- Seguir con el #4 al empezar la Fase 1.
+
 ## 2026-12-24 (#2, errores de lint)
 
 **Hecho:**

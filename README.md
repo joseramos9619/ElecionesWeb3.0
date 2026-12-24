@@ -74,10 +74,10 @@ Navegador (React) → MetaMask → Red Ethereum → VotacionEscolar.sol
 
    ```bash
    cd contracts
-   npx hardhat run scripts/deploy.js --network localhost
+   npm run deploy:local
    ```
 
-   No uses `npm run deploy:local`: despliega en una red temporal que desaparece al terminar el comando.
+   Necesita que el nodo del paso anterior esté en marcha.
 
 4. **Configura la dirección del contrato.** Desde la raíz, crea el archivo `.env` y pon en `VITE_CONTRACT_ADDRESS` la dirección que mostró el paso anterior:
 
@@ -89,7 +89,7 @@ Navegador (React) → MetaMask → Red Ethereum → VotacionEscolar.sol
 
    Estas claves son públicas: úsalas solo en la red local y nunca les envíes fondos reales.
 
-6. **Arranca la aplicación** y abre la dirección que indique Vite, normalmente http://localhost:5173:
+6. **Arranca la aplicación** y abre la dirección que muestre Vite. Normalmente es http://localhost:5173, pero Vite elige otro si ese puerto está ocupado:
 
    ```bash
    cd frontend
@@ -98,6 +98,19 @@ Navegador (React) → MetaMask → Red Ethereum → VotacionEscolar.sol
 
 Con la cuenta `#0` verás el panel administrativo. Registra candidatos, autoriza la dirección de otra cuenta y cambia a ella en MetaMask para votar.
 
+### Con PM2 (opcional)
+
+Con [PM2](https://pm2.keymetrics.io/) instalado, se pueden levantar el nodo y la web con un solo comando. Antes hay que instalar las dependencias de `contracts/` y `frontend/`, como en el paso 1.
+
+```bash
+pm2 start ecosystem.config.js   # desde la raíz: arranca el nodo (contracts) y la web (frontend)
+```
+
+- El contrato no se despliega solo. Con el nodo en marcha, ejecuta `npm run deploy:local` en `contracts/` y copia la dirección en `frontend/.env`.
+- Las cuentas de prueba se muestran al arrancar el nodo. Para verlas, ejecuta `pm2 logs contracts --lines 200 --nostream`; si no aparecen, aumenta el número de líneas.
+- Reiniciar `contracts` borra la blockchain y obliga a desplegar el contrato otra vez.
+- Si el nodo falla, queda parado a propósito: PM2 no lo reinicia solo, para no perder el contrato sin avisar.
+
 ## Comandos
 
 | Carpeta     | Comando                  | Qué hace                                               |
@@ -105,6 +118,7 @@ Con la cuenta `#0` verás el panel administrativo. Registra candidatos, autoriza
 | `contracts` | `npm test`               | Ejecuta las pruebas del contrato                       |
 | `contracts` | `npm run compile`        | Compila el contrato                                    |
 | `contracts` | `npm run node`           | Arranca la blockchain local                            |
+| `contracts` | `npm run deploy:local`   | Despliega el contrato en el nodo local                 |
 | `contracts` | `npm run deploy:sepolia` | Despliega en la red de pruebas Sepolia                 |
 | `frontend`  | `npm run dev`            | Arranca la aplicación en desarrollo                    |
 | `frontend`  | `npm run build`          | Genera la versión de producción en `frontend/dist`     |
