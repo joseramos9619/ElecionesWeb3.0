@@ -3,11 +3,11 @@ import { ethers } from "ethers";
 import { CONTRATO_ADDRESS, CONTRATO_ABI } from "../constants/contrato";
 
 function parsearError(e) {
+  if (e?.code === "ACTION_REJECTED") return "Cancelaste la solicitud en MetaMask.";
   if (e?.reason) return e.reason;
   const msg = e?.message || "";
   const match = msg.match(/reverted with reason string '(.+?)'/);
   if (match) return match[1];
-  if (msg.includes("user rejected")) return "Transacción rechazada por el usuario";
   return msg || "Error desconocido";
 }
 
