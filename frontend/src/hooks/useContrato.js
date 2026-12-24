@@ -2,13 +2,29 @@ import { useState, useEffect } from "react";
 import { ethers } from "ethers";
 import { CONTRATO_ADDRESS, CONTRATO_ABI } from "../constants/contrato";
 
-function parsearError(e) {
-  if (e?.code === "ACTION_REJECTED") return "Cancelaste la solicitud en MetaMask.";
-  if (e?.reason) return e.reason;
-  const msg = e?.message || "";
-  const match = msg.match(/reverted with reason string '(.+?)'/);
-  if (match) return match[1];
-  return msg || "Error desconocido";
+const MENSAJE_CANCELADA = "Cancelaste la solicitud en MetaMask.";
+
+function mensajeConexion(e) {
+  if (e?.code === "ACTION_REJECTED") return MENSAJE_CANCELADA;
+  if (e?.error?.code === -32002) return "MetaMask tiene una solicitud pendiente. Abre la extensión y respóndela.";
+  if (e?.code === "BAD_DATA") return "No encontramos la elección en esta red. Pregunta al administrador qué red debes elegir en MetaMask.";
+  if (e?.code === "CALL_EXCEPTION") return "No pudimos leer la elección. Revisa tu conexión y la red elegida en MetaMask, y vuelve a intentarlo.";
+  return "No pudimos conectar. Vuelve a intentarlo; si sigue fallando, avisa al administrador.";
+}
+
+function mensajeTransaccion(e) {
+  if (e?.code === "ACTION_REJECTED") return MENSAJE_CANCELADA;
+  // Solo se muestra el motivo de un require: ethers usa `reason` también en otros errores
+  if (e?.revert?.name === "Error") return e.revert.args[0];
+  const motivo = e?.message?.match(/reverted with reason string '(.+?)'/);
+  if (motivo) return motivo[1];
+  if (e?.code === "CALL_EXCEPTION" && e.receipt) return "El contrato rechazó este envío. Recarga la página y comprueba el estado antes de repetirlo.";
+  return "No pudimos confirmar la operación. Comprueba en la actividad de MetaMask si sigue pendiente y recarga la página antes de repetirla.";
+}
+
+// Sin el error completo: incluye la wallet y el candidato elegido, aunque el voto se cancele
+function registrarError(e) {
+  console.error(e?.code ?? e?.name, e?.shortMessage ?? "", e?.error?.code ?? "");
 }
 
 export function useContrato() {
@@ -27,11 +43,11 @@ export function useContrato() {
   const conectarWallet = async () => {
     setError(null);
     if (!window.ethereum) {
-      setError("MetaMask no detectado. Instálalo en metamask.io");
+      setError("No encontramos MetaMask. Instálalo desde metamask.io y recarga la página.");
       return;
     }
-    if (!CONTRATO_ADDRESS) {
-      setError("VITE_CONTRACT_ADDRESS no configurado en .env");
+    if (!ethers.isAddress(CONTRATO_ADDRESS)) {
+      setError("Falta configurar la elección. Avisa al administrador (VITE_CONTRACT_ADDRESS vacía o no válida).");
       return;
     }
     try {
@@ -42,12 +58,13 @@ export function useContrato() {
       const cuentaActual = (await signer.getAddress()).toLowerCase();
 
       setPasoConexion("contrato");
-      const instance = new ethers.Contract(CONTRATO_ADDRESS, CONTRATO_ABI, signer);
+      const instance = new ethers.Contract(ethers.getAddress(CONTRATO_ADDRESS), CONTRATO_ABI, signer);
       await cargarEstado(instance, cuentaActual);
       setContrato(instance);
       setCuenta(cuentaActual);
     } catch (e) {
-      setError(parsearError(e));
+      registrarError(e);
+      setError(mensajeConexion(e));
     } finally {
       setPasoConexion(null);
     }
@@ -95,11 +112,12 @@ export function useContrato() {
       try {
         await cargarEstado(contrato, cuenta);
       } catch (e) {
-        console.error(e);
+        registrarError(e);
         setError("La operación se guardó, pero no pudimos actualizar los datos. No la repitas: recarga la página.");
       }
     } catch (e) {
-      setError(parsearError(e));
+      registrarError(e);
+      setError(mensajeTransaccion(e));
     } finally {
       setCargando(false);
     }
