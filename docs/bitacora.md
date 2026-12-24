@@ -13,6 +13,26 @@ Formato de cada entrada:
 
 ---
 
+## 2026-12-24 (#4, errores de conexión)
+
+**Hecho:**
+
+- Publicada la versión `0.1.0` (tag `v0.1.0`). Creados los issues #15 (resultados para votantes con las urnas cerradas), #16 (conservar lo escrito cuando una transacción falla o se cancela) y #17 («Procesando» que no termina si la transacción se acelera, se reemplaza o se corta la conexión).
+- #4 en la rama `bugfix/4-errores-conexion`: la app no abre ninguna pantalla hasta leer el contrato; el botón muestra el paso en curso o «Reintentar» con el error; «Sin acceso» solo sale para wallets sin autorizar; mensajes claros en español para cancelación, configuración, red sin contrato, nodo caído y transacciones; `VITE_CONTRACT_ADDRESS` se valida antes de abrir MetaMask; si la operación se guardó pero falla la recarga, se avisa de no repetirla; los errores se registran en la consola sin la wallet ni el candidato elegido.
+- README y CHANGELOG actualizados con el cambio.
+
+**Decisiones:**
+
+- La cuenta se asigna solo tras leer el contrato. Así «Sin acceso» no tapa los errores de conexión.
+- Los mensajes de transacción nunca afirman que algo no se guardó si no es seguro. Tras un fallo que puede haber llegado a la cadena, piden comprobarlo antes de repetir.
+- El #7 va después del #4 y antes del #5.
+
+**Pendiente:**
+
+- Comprobar con MetaMask real si la primera conexión recarga la página por `accountsChanged`.
+- Abrir el PR del #4.
+- Seguir con el #7.
+
 ## 2026-12-24 (versión 0.1.0)
 
 **Hecho:**
