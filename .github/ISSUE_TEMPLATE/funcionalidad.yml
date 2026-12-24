@@ -1,0 +1,41 @@
+name: Funcionalidad
+description: Algo nuevo que el sistema de votación debe hacer
+labels: ['tipo:funcionalidad']
+body:
+  - type: textarea
+    id: objetivo
+    attributes:
+      label: Objetivo
+      description: Qué necesita hacer el usuario y por qué.
+      placeholder: Como administrador, quiero autorizar varias wallets a la vez para preparar la elección más rápido.
+    validations:
+      required: true
+  - type: dropdown
+    id: modulo
+    attributes:
+      label: Módulo
+      options:
+        - contrato
+        - wallet
+        - admin
+        - votacion
+        - resultados
+        - despliegue
+        - general
+    validations:
+      required: true
+  - type: textarea
+    id: criterios
+    attributes:
+      label: Criterios de aceptación
+      description: Cuándo se considera terminado.
+      value: |
+        - [ ]
+        - [ ]
+    validations:
+      required: true
+  - type: textarea
+    id: notas
+    attributes:
+      label: Notas
+      description: Diseño, referencias, dudas. Indica si cambia la interfaz del contrato.
