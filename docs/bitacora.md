@@ -13,6 +13,18 @@ Formato de cada entrada:
 
 ---
 
+## 2026-12-24 (versión 0.1.0)
+
+**Hecho:**
+
+- #3 mergeado en el PR #14. Con él termina la Fase 0.
+- Versión `0.1.0` preparada en `release/0.1.0`: CHANGELOG y versión de `contracts` y `frontend`, que antes tenían `1.0.0` y `0.0.0`.
+
+**Pendiente:**
+
+- Probar el recorrido completo con MetaMask en un navegador.
+- Empezar la Fase 1 con el #4 (errores de conexión que se muestran como «Sin acceso»).
+
 ## 2026-12-24 (#3, despliegue local)
 
 **Hecho:**

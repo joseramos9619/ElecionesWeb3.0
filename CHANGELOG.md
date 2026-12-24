@@ -4,6 +4,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+## [0.1.0] - 2026-12-24
+
+Primera versión. Se puede hacer una elección completa en un entorno local: registrar candidatos, autorizar votantes, votar con MetaMask y cerrar las urnas. Todavía no hay despliegue público y el voto no es secreto.
+
 ### Agregado
 
 - Contrato `VotacionEscolar`: registro de candidatos, autorización de votantes, un voto por wallet autorizada y cierre definitivo de las urnas.
