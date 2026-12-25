@@ -142,7 +142,7 @@ No conviene tener más de 2 issues en **In Progress** al mismo tiempo.
 
   ```bash
   (cd contracts && npm test)
-  (cd frontend && npm run lint && npm run build)
+  (cd frontend && npm test && npm run lint && npm run build)
   ```
 
 - Se usa **Create a merge commit** (no squash), para conservar los commits de cada paso.
@@ -154,6 +154,10 @@ No conviene tener más de 2 issues en **In Progress** al mismo tiempo.
   git branch -d feature/N-descripcion   # -d solo borra si ya está mergeada
   git fetch --prune
   ```
+
+### Errores conocidos en las pruebas
+
+Una prueba que documenta un error conocido se escribe con `test.fails`: pasa mientras el error siga y falla cuando se arregla. Al arreglar el error, hay que quitar `.fails`. Como `test.fails` acepta cualquier fallo, cada una tiene una sola aserción y va acompañada de una prueba normal con el mismo montaje, que comprueba que el montaje funciona. El nombre de la prueba lleva el número del issue (por ejemplo, `(#6)`).
 
 ## Documentación
 

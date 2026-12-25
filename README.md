@@ -49,7 +49,7 @@ Navegador (React) → MetaMask → Red Ethereum → VotacionEscolar.sol
 
 ## Requisitos
 
-- [Node.js](https://nodejs.org/) 20.19 o superior de la rama 20, o 22.12 o superior. Probado con 26.15.1.
+- [Node.js](https://nodejs.org/) 20.19 o superior de la rama 20, o 22.12 o superior, para ejecutar la aplicación. Para las pruebas del frontend (`npm test`) hace falta 22.22.2 o superior de la rama 22, 24.15 o superior de la rama 24, o 26 o superior. Probado con 26.15.1.
 - Un navegador con [MetaMask](https://metamask.io/).
 
 ## Puesta en marcha
@@ -123,6 +123,8 @@ pm2 start ecosystem.config.js   # desde la raíz: arranca el nodo (contracts) y 
 | `frontend`  | `npm run dev`            | Arranca la aplicación en desarrollo                    |
 | `frontend`  | `npm run build`          | Genera la versión de producción en `frontend/dist`     |
 | `frontend`  | `npm run lint`           | Revisa el código                                       |
+| `frontend`  | `npm test`               | Ejecuta las pruebas del frontend, sin nodo ni MetaMask |
+| `frontend`  | `npm run test:watch`     | Ejecuta las pruebas y las repite al guardar cambios    |
 
 ## Configuración
 
@@ -145,11 +147,15 @@ frontend/src/
   hooks/useContrato.js            conexión con MetaMask, lecturas y transacciones
   constants/contrato.js           dirección y ABI del contrato
   views/                          pantallas: conectar, administrar, votar y resultados
+  App.test.jsx                    pruebas de la app
+  hooks/useContrato.test.jsx      pruebas de la conexión y las transacciones
+  views/*.test.jsx                pruebas de las pantallas
+  pruebas/                        configuración de Vitest y wallet simulada para las pruebas
 docs/                             roadmap, bitácora y decisiones técnicas
 scripts/                          carga de etiquetas, milestones e issues en GitHub
 ```
 
-Si cambias las funciones o los eventos del contrato, actualiza también el ABI de `constants/contrato.js`: es una copia manual.
+Si cambias las funciones o los eventos del contrato, actualiza también el ABI de `constants/contrato.js`: es una copia manual. Las pruebas del frontend usan esa misma copia, así que no avisan si queda desactualizada.
 
 ## Limitaciones conocidas
 
