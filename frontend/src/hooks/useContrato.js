@@ -4,6 +4,7 @@ import { CONTRATO_ADDRESS, CONTRATO_ABI } from "../constants/contrato";
 import { CHAIN_ID, DATOS_RED, NOMBRE_RED } from "../constants/red";
 
 const MENSAJE_CANCELADA = "Cancelaste la solicitud en MetaMask.";
+const MENSAJE_SIN_COMPROBAR = "No pudimos comprobar la red y no se envió nada. Revisa tu conexión y vuelve a intentarlo.";
 const MENSAJE_RED_CAMBIO = "La red de MetaMask cambió mientras conectábamos. Vuelve a conectar.";
 const MENSAJE_OPERACION_INTERRUMPIDA = "Cambiaste de red o de cuenta con una operación en curso. Puede haberse guardado: compruébalo en la actividad de MetaMask antes de repetirla.";
 const SIN_DATOS = { adminAddr: null, candidatos: [], urnasCerradas: false, estaAutorizado: false, yaVoto: false };
@@ -44,6 +45,10 @@ function mensajeCambioDeRed(e) {
 
 function mensajeTransaccion(e) {
   if (e?.code === "ACTION_REJECTED") return MENSAJE_CANCELADA;
+  // MetaMask rechaza antes de firmar un envío cuyo chainId no es el de su red
+  if (e?.error?.code === -32602 && e.error.message?.includes("chainId must match")) {
+    return `MetaMask no envió la operación porque no está en la red ${NOMBRE_RED}. Cambia a esa red y vuelve a intentarlo.`;
+  }
   // Solo se muestra el motivo de un require: ethers usa `reason` también en otros errores
   if (e?.revert?.name === "Error") return e.revert.args[0];
   const motivo = e?.message?.match(/reverted with reason string '(.+?)'/);
@@ -207,16 +212,27 @@ export function useContrato() {
     return () => window.ethereum.removeListener("accountsChanged", handleCambio);
   }, []);
 
-  async function ejecutarTx(fn, mensajeExito) {
+  // Toda escritura pasa por aquí: así ninguna sale sin comprobar la red ni sin chainId
+  async function ejecutarTx(metodo, args, mensajeExito) {
     const estaSesion = sesion.current;
     const terminada = () => estaSesion !== sesion.current;
-    estaSesion.enCurso = true;
-    setAvisoOperacion(null);
+    // Antes de cualquier espera, para que no se pueda pulsar dos veces
     setCargando(true);
     setError(null);
     setTxExitosa(null);
     try {
-      const tx = await fn();
+      // La wallet puede haber cambiado de red sin emitir chainChanged
+      const enRed = await enRedEsperada(estaSesion.provider);
+      if (terminada()) return;
+      if (!enRed) {
+        cerrarSesion();
+        setOtraRed(true);
+        return;
+      }
+      // Solo desde aquí hay algo que pueda guardarse
+      estaSesion.enCurso = true;
+      setAvisoOperacion(null);
+      const tx = await contrato[metodo](...args, { chainId: CHAIN_ID });
       await tx.wait();
       if (terminada()) return;
       setTxExitosa(mensajeExito);
@@ -229,7 +245,7 @@ export function useContrato() {
       }
     } catch (e) {
       registrarError(e);
-      if (!terminada()) setError(mensajeTransaccion(e));
+      if (!terminada()) setError(estaSesion.enCurso ? mensajeTransaccion(e) : MENSAJE_SIN_COMPROBAR);
     } finally {
       estaSesion.enCurso = false;
       if (!terminada()) setCargando(false);
@@ -237,28 +253,16 @@ export function useContrato() {
   }
 
   const registrarCandidato = (nombre) =>
-    ejecutarTx(
-      () => contrato.registrarCandidato(nombre),
-      `Candidato "${nombre}" registrado`
-    );
+    ejecutarTx("registrarCandidato", [nombre], `Candidato "${nombre}" registrado`);
 
   const autorizarVotante = (direccion) =>
-    ejecutarTx(
-      () => contrato.autorizarVotante(direccion),
-      `Votante ${direccion.slice(0, 6)}... autorizado`
-    );
+    ejecutarTx("autorizarVotante", [direccion], `Votante ${direccion.slice(0, 6)}... autorizado`);
 
   const emitirVoto = (candidatoId) =>
-    ejecutarTx(
-      () => contrato.emitirVoto(candidatoId),
-      "¡Voto emitido con éxito!"
-    );
+    ejecutarTx("emitirVoto", [candidatoId], "¡Voto emitido con éxito!");
 
   const cerrarUrnas = () =>
-    ejecutarTx(
-      () => contrato.cerrarUrnas(),
-      "Urnas cerradas. Elección finalizada."
-    );
+    ejecutarTx("cerrarUrnas", [], "Urnas cerradas. Elección finalizada.");
 
   const esAdmin = !!(cuenta && datos.adminAddr && cuenta === datos.adminAddr);
 

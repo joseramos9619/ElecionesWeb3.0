@@ -34,6 +34,8 @@ export const errorWallet = (code, message = "fallo simulado") =>
  * cambia a la red agregada. `cambiarRed` imita un cambio de red y emite `chainChanged`.
  * `emitir` envía un evento a la app: `accountsChanged` lleva la lista de cuentas, y no
  * cambia la que devuelven eth_accounts y eth_requestAccounts.
+ * Como MetaMask, al recibir un envío con un `chainId` distinto del de la red activa lo
+ * rechaza sin enviarlo.
  */
 export function simularWallet({
   cuenta = ADMIN,
@@ -103,6 +105,13 @@ export function simularWallet({
       return abi.encodeFunctionResult(name, [typeof valor === "function" ? valor(...args) : valor]);
     },
     eth_sendTransaction: ([transaccion]) => {
+      const { chainId } = transaccion;
+      if (chainId && chainId !== wallet.chainId) {
+        throw errorWallet(
+          -32602,
+          `Invalid transaction params: chainId must match the network client, got: ${chainId}, expected: ${wallet.chainId}`,
+        );
+      }
       enviada = transaccion;
       redEnviada = wallet.chainId;
       wallet.enviadas.push(transaccion);
