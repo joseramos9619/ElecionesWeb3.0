@@ -15,19 +15,21 @@ export const errorWallet = (code, message = "fallo simulado") =>
 /**
  * Pone en window.ethereum una wallet simulada, sin nodo. ethers es el real: codifica,
  * decodifica y crea sus propios errores. No aplica las reglas del contrato (eso se
- * prueba en contracts/): cada lectura devuelve lo que diga `eleccion`, sin mirar sus
- * argumentos.
+ * prueba en contracts/): cada lectura devuelve lo que diga `eleccion`. Si ahí hay una
+ * función, se llama con los argumentos de la lectura; si no, se ignoran.
  *
  * La prueba puede cambiar el comportamiento de un método RPC con:
  * - `fallos`: error que lanza.
  * - `respuestas`: valor que devuelve en lugar del simulado.
  * - `pausas`: promesa que se espera antes de responder.
  *
- * `alEnviar` se ejecuta al enviar una transacción y `pedidos` guarda los métodos pedidos.
+ * `alEnviar` se ejecuta al enviar una transacción, `enviadas` guarda las transacciones
+ * enviadas y `pedidos`, los métodos pedidos.
  */
 export function simularWallet({ cuenta = ADMIN, eleccion = {}, alEnviar } = {}) {
   const wallet = {
     pedidos: [],
+    enviadas: [],
     fallos: {},
     respuestas: {},
     pausas: {},
@@ -58,11 +60,13 @@ export function simularWallet({ cuenta = ADMIN, eleccion = {}, alEnviar } = {}) 
     eth_blockNumber: () => "0x1",
     eth_estimateGas: () => "0x30d40",
     eth_call: ([{ data }]) => {
-      const { name } = abi.parseTransaction({ data });
-      return abi.encodeFunctionResult(name, [wallet.eleccion[name]]);
+      const { name, args } = abi.parseTransaction({ data });
+      const valor = wallet.eleccion[name];
+      return abi.encodeFunctionResult(name, [typeof valor === "function" ? valor(...args) : valor]);
     },
     eth_sendTransaction: ([transaccion]) => {
       enviada = transaccion;
+      wallet.enviadas.push(transaccion);
       alEnviar?.(wallet);
       return HASH;
     },
