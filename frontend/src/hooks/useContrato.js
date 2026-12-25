@@ -1,9 +1,12 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { ethers } from "ethers";
 import { CONTRATO_ADDRESS, CONTRATO_ABI } from "../constants/contrato";
 import { CHAIN_ID, DATOS_RED, NOMBRE_RED } from "../constants/red";
 
 const MENSAJE_CANCELADA = "Cancelaste la solicitud en MetaMask.";
+const MENSAJE_RED_CAMBIO = "La red de MetaMask cambió mientras conectábamos. Vuelve a conectar.";
+const MENSAJE_OPERACION_INTERRUMPIDA = "Cambiaste de red o de cuenta con una operación en curso. Puede haberse guardado: compruébalo en la actividad de MetaMask antes de repetirla.";
+const SIN_DATOS = { adminAddr: null, candidatos: [], urnasCerradas: false, estaAutorizado: false, yaVoto: false };
 
 const enRedEsperada = async (provider) =>
   Number(await provider.send("eth_chainId", [])) === CHAIN_ID;
@@ -54,19 +57,60 @@ function registrarError(e) {
   console.error(e?.code ?? e?.name, e?.shortMessage ?? "", e?.error?.code ?? "");
 }
 
+function normalizarCandidatos(lista) {
+  return lista.map((c) => ({
+    id: Number(c.id),
+    nombre: c.nombre,
+    votos: Number(c.votos),
+  }));
+}
+
+async function leerEstado(c, cuentaActual) {
+  const [admin, cerradas, listaCandidatos, autorizado, voto] = await Promise.all([
+    c.admin(),
+    c.urnasCerradas(),
+    c.obtenerCandidatos(),
+    c.votantesAutorizados(cuentaActual),
+    c.yaVoto(cuentaActual),
+  ]);
+  return {
+    adminAddr: admin.toLowerCase(),
+    urnasCerradas: cerradas,
+    candidatos: normalizarCandidatos(listaCandidatos),
+    estaAutorizado: autorizado,
+    yaVoto: voto,
+  };
+}
+
 export function useContrato() {
   const [cuenta, setCuenta] = useState(null);
   const [contrato, setContrato] = useState(null);
-  const [adminAddr, setAdminAddr] = useState(null);
-  const [candidatos, setCandidatos] = useState([]);
-  const [urnasCerradas, setUrnasCerradas] = useState(false);
-  const [estaAutorizado, setEstaAutorizado] = useState(false);
-  const [yaVoto, setYaVoto] = useState(false);
+  const [datos, setDatos] = useState(SIN_DATOS);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState(null);
   const [txExitosa, setTxExitosa] = useState(null);
   const [pasoConexion, setPasoConexion] = useState(null); // null | "wallet" | "contrato"
   const [otraRed, setOtraRed] = useState(false);
+  const [avisoOperacion, setAvisoOperacion] = useState(null);
+  // Refs: el listener de la wallet necesita el valor actual, sin esperar a otro renderizado
+  const sesion = useRef(null); // { provider, enCurso } mientras hay una sesión abierta
+  const haIntentado = useRef(false);
+  const salidasDeRed = useRef(0); // veces que la wallet pasó a otra red
+
+  // Lo que quede pendiente de la sesión cerrada ya no debe tocar la pantalla
+  const cerrarSesion = useCallback(() => {
+    const abierta = sesion.current;
+    if (!abierta) return;
+    sesion.current = null;
+    abierta.provider.destroy(); // también impide un envío que aún no llegó a MetaMask
+    if (abierta.enCurso) setAvisoOperacion(MENSAJE_OPERACION_INTERRUMPIDA);
+    setContrato(null);
+    setCuenta(null);
+    setDatos(SIN_DATOS);
+    setCargando(false);
+    setTxExitosa(null);
+    setError(null);
+  }, []);
 
   const conectar = async (cambiarRed) => {
     setError(null);
@@ -82,9 +126,18 @@ export function useContrato() {
       setError("Falta configurar la elección. Avisa al administrador (VITE_CHAIN_ID vacía o no válida).");
       return;
     }
+    haIntentado.current = true;
+    const provider = new ethers.BrowserProvider(window.ethereum, CHAIN_ID);
+    let salidasAlLeer = null; // sin valor hasta que empieza a importar la red
+    const salioDeLaRed = () => salidasAlLeer !== null && salidasAlLeer !== salidasDeRed.current;
+    // Lo leído puede ser de otra red, aunque la wallet ya haya vuelto
+    const descartarConexion = async () => {
+      const enRed = await enRedEsperada(provider).catch(() => true);
+      setOtraRed(!enRed);
+      if (enRed) setError(MENSAJE_RED_CAMBIO);
+    };
     try {
       setPasoConexion("wallet");
-      const provider = new ethers.BrowserProvider(window.ethereum, CHAIN_ID);
       await provider.send("eth_requestAccounts", []);
       // La persona pudo cambiarla a mano: entonces no hace falta pedirlo
       if (cambiarRed && !(await enRedEsperada(provider))) {
@@ -96,7 +149,9 @@ export function useContrato() {
           return;
         }
       }
-      // Antes de leer: en otra red no se consulta el contrato. Se comprueba también tras un cambio
+      // Antes de leer: en otra red no se consulta el contrato. Se comprueba también tras un cambio.
+      // Desde aquí, cualquier salida de la red invalida la conexión
+      salidasAlLeer = salidasDeRed.current;
       const redCorrecta = await enRedEsperada(provider);
       setOtraRed(!redCorrecta);
       if (!redCorrecta) return;
@@ -105,23 +160,44 @@ export function useContrato() {
 
       setPasoConexion("contrato");
       const instance = new ethers.Contract(ethers.getAddress(CONTRATO_ADDRESS), CONTRATO_ABI, signer);
-      await cargarEstado(instance, cuentaActual);
-      // La red pudo cambiar mientras se leía
-      if (!(await enRedEsperada(provider))) {
-        setOtraRed(true);
+      const leidos = await leerEstado(instance, cuentaActual);
+      // La red pudo cambiar mientras se leía, incluso ida y vuelta
+      if (!(await enRedEsperada(provider)) || salioDeLaRed()) {
+        await descartarConexion();
         return;
       }
+      sesion.current = { provider, enCurso: false };
+      // Si el voto ya consta, no queda nada que comprobar. El admin puede tener otra operación pendiente
+      if (leidos.yaVoto && cuentaActual !== leidos.adminAddr) setAvisoOperacion(null);
+      setDatos(leidos);
       setContrato(instance);
       setCuenta(cuentaActual);
     } catch (e) {
       registrarError(e);
-      // ethers lo lanza si la red cambia a mitad de la conexión
-      if (e?.code === "NETWORK_ERROR") setOtraRed(true);
+      // ethers lanza NETWORK_ERROR si la red cambia a mitad de la conexión
+      if (e?.code === "NETWORK_ERROR" || salioDeLaRed()) await descartarConexion();
       else setError(mensajeConexion(e));
     } finally {
       setPasoConexion(null);
     }
   };
+
+  // Detectar cambio de red en MetaMask
+  useEffect(() => {
+    const wallet = window.ethereum;
+    if (!wallet) return;
+    const alCambiarRed = (chainId) => {
+      const fuera = Number(chainId) !== CHAIN_ID;
+      if (fuera) salidasDeRed.current++;
+      // Sin haber intentado conectar no hay nada que avisar; en sesión solo importa salir de la red
+      if (!haIntentado.current || (sesion.current && !fuera)) return;
+      cerrarSesion();
+      setOtraRed(fuera);
+      setError(null); // el mensaje anterior puede haber dejado de ser cierto
+    };
+    wallet.on("chainChanged", alCambiarRed);
+    return () => wallet.removeListener("chainChanged", alCambiarRed);
+  }, [cerrarSesion]);
 
   // Detectar cambio de cuenta en MetaMask
   useEffect(() => {
@@ -131,48 +207,32 @@ export function useContrato() {
     return () => window.ethereum.removeListener("accountsChanged", handleCambio);
   }, []);
 
-  async function cargarEstado(c, cuentaActual) {
-    const [admin, cerradas, listaCandidatos, autorizado, voto] = await Promise.all([
-      c.admin(),
-      c.urnasCerradas(),
-      c.obtenerCandidatos(),
-      c.votantesAutorizados(cuentaActual),
-      c.yaVoto(cuentaActual),
-    ]);
-    setAdminAddr(admin.toLowerCase());
-    setUrnasCerradas(cerradas);
-    setCandidatos(normalizarCandidatos(listaCandidatos));
-    setEstaAutorizado(autorizado);
-    setYaVoto(voto);
-  }
-
-  function normalizarCandidatos(lista) {
-    return lista.map((c) => ({
-      id: Number(c.id),
-      nombre: c.nombre,
-      votos: Number(c.votos),
-    }));
-  }
-
   async function ejecutarTx(fn, mensajeExito) {
+    const estaSesion = sesion.current;
+    const terminada = () => estaSesion !== sesion.current;
+    estaSesion.enCurso = true;
+    setAvisoOperacion(null);
     setCargando(true);
     setError(null);
     setTxExitosa(null);
     try {
       const tx = await fn();
       await tx.wait();
+      if (terminada()) return;
       setTxExitosa(mensajeExito);
       try {
-        await cargarEstado(contrato, cuenta);
+        const leidos = await leerEstado(contrato, cuenta);
+        if (!terminada()) setDatos(leidos);
       } catch (e) {
         registrarError(e);
-        setError("La operación se guardó, pero no pudimos actualizar los datos. No la repitas: recarga la página.");
+        if (!terminada()) setError("La operación se guardó, pero no pudimos actualizar los datos. No la repitas: recarga la página.");
       }
     } catch (e) {
       registrarError(e);
-      setError(mensajeTransaccion(e));
+      if (!terminada()) setError(mensajeTransaccion(e));
     } finally {
-      setCargando(false);
+      estaSesion.enCurso = false;
+      if (!terminada()) setCargando(false);
     }
   }
 
@@ -200,17 +260,19 @@ export function useContrato() {
       "Urnas cerradas. Elección finalizada."
     );
 
-  const esAdmin = !!(cuenta && adminAddr && cuenta === adminAddr);
+  const esAdmin = !!(cuenta && datos.adminAddr && cuenta === datos.adminAddr);
 
   return {
     cuenta,
     esAdmin,
-    candidatos,
-    urnasCerradas,
-    estaAutorizado,
-    yaVoto,
+    candidatos: datos.candidatos,
+    urnasCerradas: datos.urnasCerradas,
+    estaAutorizado: datos.estaAutorizado,
+    yaVoto: datos.yaVoto,
     cargando,
-    error,
+    // Tras reconectar, el aviso sigue a la vista hasta cerrarlo o enviar otra operación
+    error: error ?? (cuenta && avisoOperacion),
+    avisoOperacion,
     txExitosa,
     pasoConexion,
     otraRed,
@@ -220,6 +282,10 @@ export function useContrato() {
     autorizarVotante,
     emitirVoto,
     cerrarUrnas,
-    limpiarMensajes: () => { setError(null); setTxExitosa(null); },
+    limpiarMensajes: () => {
+      setError(null);
+      setTxExitosa(null);
+      setAvisoOperacion(null);
+    },
   };
 }

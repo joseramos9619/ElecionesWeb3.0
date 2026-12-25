@@ -6,13 +6,14 @@ import "./App.css";
 
 export default function App() {
   const estado = useContrato();
-  const { cuenta, esAdmin, estaAutorizado, yaVoto, error, pasoConexion, otraRed, conectarWallet, cambiarRed } = estado;
+  const { cuenta, esAdmin, estaAutorizado, yaVoto, error, avisoOperacion, pasoConexion, otraRed, conectarWallet, cambiarRed } = estado;
 
   if (!cuenta) {
     return (
       <ConectarView
         onConectar={otraRed ? cambiarRed : conectarWallet}
         error={error}
+        avisoOperacion={avisoOperacion}
         otraRed={otraRed}
         pasoConexion={pasoConexion}
       />

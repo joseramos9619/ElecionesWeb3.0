@@ -1,8 +1,10 @@
 import { act, render, screen } from "@testing-library/react";
+import { StrictMode } from "react";
+import { ethers } from "ethers";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
 import App from "../App";
-import { VOTANTE, errorWallet, simularWallet } from "../pruebas/wallet";
+import { ADMIN, VOTANTE, errorWallet, simularWallet } from "../pruebas/wallet";
 
 const HARDHAT = "0x7a69";
 const SEPOLIA = "0xaa36a7";
@@ -296,4 +298,351 @@ describe("cambiar de red desde la app", () => {
     expect(await papeleta()).toBeInTheDocument();
     expect(pedidos(wallet, CAMBIO)).toHaveLength(1);
   });
+});
+
+const INTERRUMPIDA =
+  "Cambiaste de red o de cuenta con una operación en curso. Puede haberse guardado: compruébalo en la actividad de MetaMask antes de repetirla.";
+const RED_CAMBIO = "La red de MetaMask cambió mientras conectábamos. Vuelve a conectar.";
+const cambiarRed = (wallet, chainId) => act(() => wallet.cambiarRed(chainId));
+const avisos = () => screen.queryAllByRole("alert").map((aviso) => aviso.textContent);
+// ethers trabaja con temporizadores: se dejan pasar antes de comprobar que algo NO ocurre
+const reposar = () => act(() => new Promise((resolver) => setTimeout(resolver, 100)));
+
+async function entrar(opciones) {
+  const wallet = abrirApp(opciones);
+  await conectar();
+  await screen.findByText(/Emite tu voto|Panel Administrativo/);
+  return wallet;
+}
+
+// ethers rechaza lo que sigue pendiente al destruir el provider. Sin eso, las respuestas
+// llegan bien después de cerrar la sesión y es la app la que debe descartarlas
+const RESPUESTAS_TARDIAS = [
+  { caso: "rechazadas por ethers", sinDestruir: false },
+  { caso: "correctas", sinDestruir: true },
+];
+function prepararTardias(sinDestruir) {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  if (sinDestruir) vi.spyOn(ethers.BrowserProvider.prototype, "destroy").mockImplementation(() => {});
+}
+
+async function votar() {
+  await pulsar(/Ana/);
+  await pulsar("Confirmar voto");
+  await pulsar("Firmar y emitir");
+}
+
+// Deja en la wallet las próximas peticiones del método; las posteriores responden normal
+function retener(wallet, metodo) {
+  const soltar = pausar(wallet, metodo);
+  return {
+    async recibida(veces = 1) {
+      await vi.waitFor(() => expect(pedidos(wallet, metodo).length).toBeGreaterThanOrEqual(veces));
+      delete wallet.pausas[metodo];
+    },
+    async soltar() {
+      soltar();
+      await reposar();
+    },
+  };
+}
+
+describe("cambio de red sin sesión", () => {
+  test("sin haber intentado conectar no avisa", async () => {
+    const wallet = abrirApp();
+
+    await cambiarRed(wallet, SEPOLIA);
+
+    expect(avisos()).toEqual([]);
+    expect(screen.getByRole("button")).toHaveAccessibleName("Conectar con MetaMask");
+  });
+
+  test("el aviso desaparece y reaparece con la red", async () => {
+    const wallet = await conectarEnOtraRed();
+
+    await cambiarRed(wallet, HARDHAT);
+    expect(avisos()).toEqual([]);
+    expect(screen.getByRole("button")).toHaveAccessibleName("Conectar con MetaMask");
+
+    await cambiarRed(wallet, SEPOLIA);
+    expect(avisos()).toEqual([avisoOtraRed("Hardhat local")]);
+    expect(botonCambiar()).toBeEnabled();
+    expect(lecturas(wallet)).toEqual([]);
+  });
+
+  test("un mensaje del cambio de red que falló no se queda", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const wallet = await conectarEnOtraRed();
+    wallet.fallos[CAMBIO] = errorWallet(-32603);
+    await pulsar(CAMBIAR);
+    await screen.findByText(/No pudimos cambiar de red/);
+
+    await cambiarRed(wallet, HARDHAT);
+
+    expect(avisos()).toEqual([]);
+  });
+});
+
+describe("cambio de red mientras conecta", () => {
+  test("ida y vuelta durante la lectura: no entra con esos datos", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const wallet = abrirApp();
+    const lectura = retener(wallet, "eth_call");
+    await conectar();
+    await lectura.recibida(5);
+
+    await cambiarRed(wallet, SEPOLIA);
+    wallet.eleccion.obtenerCandidatos = [[0, "Fantasma", 0]];
+    // La wallet vuelve cuando las lecturas ya se respondieron con la otra red
+    wallet.eleccion.yaVoto = () => {
+      wallet.cambiarRed(HARDHAT);
+      return false;
+    };
+    await lectura.soltar();
+
+    expect(avisos()).toEqual([RED_CAMBIO]);
+    expect(screen.queryByText(/Emite tu voto/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button")).toHaveAccessibleName("Reintentar");
+    expect(screen.getByRole("button")).toBeEnabled();
+
+    wallet.eleccion.obtenerCandidatos = [[0, "Ana", 0]];
+    wallet.eleccion.yaVoto = false;
+    await pulsar("Reintentar");
+    expect(await screen.findByText("Ana")).toBeInTheDocument();
+    expect(screen.queryByText("Fantasma")).not.toBeInTheDocument();
+  });
+
+  test("si la otra red no tiene el contrato y vuelve, explica el cambio de red", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const wallet = abrirApp();
+    const lectura = retener(wallet, "eth_call");
+    await conectar();
+    await lectura.recibida(5);
+
+    wallet.respuestas.eth_call = "0x";
+    await cambiarRed(wallet, SEPOLIA);
+    await cambiarRed(wallet, HARDHAT);
+    await lectura.soltar();
+
+    expect(avisos()).toEqual([RED_CAMBIO]);
+    expect(screen.getByRole("button")).toBeEnabled();
+  });
+
+  test("el aviso del cambio propio puede llegar tarde sin interrumpir", async () => {
+    const wallet = await conectarEnOtraRed();
+    wallet.respuestas[CAMBIO] = null;
+    const solicitar = window.ethereum.request;
+    window.ethereum.request = async (solicitud) => {
+      if (solicitud.method === CAMBIO) wallet.chainId = HARDHAT;
+      return solicitar(solicitud);
+    };
+    const lectura = retener(wallet, "eth_call");
+    await pulsar(CAMBIAR);
+    await lectura.recibida(5);
+
+    await act(() => wallet.emitir("chainChanged", HARDHAT));
+    await lectura.soltar();
+
+    expect(await papeleta()).toBeInTheDocument();
+  });
+});
+
+describe("cambio de red con la sesión abierta", () => {
+  test("cierra la sesión, ofrece volver y la reconexión lee de nuevo", async () => {
+    const wallet = await entrar();
+
+    await cambiarRed(wallet, SEPOLIA);
+
+    expect(screen.queryByText(/Emite tu voto/)).not.toBeInTheDocument();
+    expect(avisos()).toEqual([avisoOtraRed("Hardhat local")]);
+    expect(botonCambiar()).toBeEnabled();
+
+    wallet.eleccion.obtenerCandidatos = [[0, "Beto", 0]];
+    await pulsar(CAMBIAR);
+    expect(await screen.findByText("Beto")).toBeInTheDocument();
+    expect(screen.queryByText("Ana")).not.toBeInTheDocument();
+    expect(avisos()).toEqual([]);
+  });
+
+  test("un chainChanged de la red correcta no borra los errores de la sesión", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const wallet = await entrar();
+    wallet.fallos.eth_sendTransaction = errorWallet(4001);
+    await votar();
+    await screen.findByText(/Cancelaste/);
+
+    await act(() => wallet.emitir("chainChanged", HARDHAT));
+
+    expect(screen.getByText(/Cancelaste/)).toBeInTheDocument();
+
+    // La operación terminó: al cambiar de red no se avisa de ninguna en curso
+    await cambiarRed(wallet, SEPOLIA);
+    expect(avisos()).toEqual([avisoOtraRed("Hardhat local")]);
+  });
+
+  test.each(RESPUESTAS_TARDIAS)(
+    "con la confirmación pendiente avisa, y las respuestas tardías $caso no tocan la sesión nueva",
+    async ({ sinDestruir }) => {
+      prepararTardias(sinDestruir);
+      const wallet = await entrar();
+      const recibo = retener(wallet, "eth_getTransactionReceipt");
+      await votar();
+      await recibo.recibida();
+
+      await cambiarRed(wallet, SEPOLIA);
+      expect(avisos()).toEqual([INTERRUMPIDA, avisoOtraRed("Hardhat local")]);
+
+      await cambiarRed(wallet, HARDHAT);
+      expect(avisos()).toEqual([INTERRUMPIDA]);
+
+      await conectar();
+      await papeleta();
+      // Sigue a la vista tras reconectar; se cierra para ver si llega algún otro mensaje
+      await userEvent.click(screen.getByText(INTERRUMPIDA, { exact: false }));
+      expect(screen.queryByText(INTERRUMPIDA, { exact: false })).not.toBeInTheDocument();
+      await recibo.soltar();
+
+      expect(screen.queryByText("✕")).not.toBeInTheDocument();
+    },
+  );
+
+  test("si al reconectar el voto ya consta, el aviso se retira y no reaparece", async () => {
+    const wallet = await entrar();
+    const recibo = retener(wallet, "eth_getTransactionReceipt");
+    await votar();
+    await recibo.recibida();
+    await cambiarRed(wallet, SEPOLIA);
+    expect(avisos()).toContain(INTERRUMPIDA);
+
+    wallet.eleccion.yaVoto = true;
+    await pulsar(CAMBIAR);
+    expect(await screen.findByText(/Tu voto fue registrado/)).toBeInTheDocument();
+
+    await cambiarRed(wallet, SEPOLIA);
+    expect(avisos()).toEqual([avisoOtraRed("Hardhat local")]);
+  });
+
+  test("el mensaje de éxito de la sesión cerrada no reaparece al reconectar", async () => {
+    const wallet = await entrar();
+    await votar();
+    expect(await screen.findByText(/Voto emitido con éxito/)).toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.queryByText("Procesando en blockchain...")).not.toBeInTheDocument());
+
+    await cambiarRed(wallet, SEPOLIA);
+    await pulsar(CAMBIAR);
+
+    await papeleta();
+    expect(screen.queryByText(/Voto emitido con éxito/)).not.toBeInTheDocument();
+  });
+
+  test("lo que quedó pendiente no apaga el «Procesando» de una operación nueva", async () => {
+    const wallet = await entrar();
+    const recibo = retener(wallet, "eth_getTransactionReceipt");
+    await votar();
+    await recibo.recibida();
+    await cambiarRed(wallet, SEPOLIA);
+    await cambiarRed(wallet, HARDHAT);
+    await conectar();
+    await papeleta();
+    retener(wallet, "eth_estimateGas");
+    await votar();
+
+    await recibo.soltar();
+
+    expect(screen.getByRole("button", { name: "Procesando en blockchain..." })).toBeDisabled();
+    // La operación nueva ya sustituyó al aviso de la anterior
+    expect(screen.queryByText(INTERRUMPIDA, { exact: false })).not.toBeInTheDocument();
+  });
+
+  test.each(RESPUESTAS_TARDIAS)(
+    "una recarga con respuestas tardías $caso no pisa la sesión nueva",
+    async ({ sinDestruir }) => {
+      prepararTardias(sinDestruir);
+      const wallet = await entrar();
+      const recibo = retener(wallet, "eth_getTransactionReceipt");
+      await votar();
+      await recibo.recibida();
+      const recarga = retener(wallet, "eth_call");
+      await recibo.soltar();
+      await recarga.recibida(10);
+
+      await cambiarRed(wallet, SEPOLIA);
+      await cambiarRed(wallet, HARDHAT);
+      await conectar();
+      await papeleta();
+      wallet.eleccion.obtenerCandidatos = [[0, "Fantasma", 0]];
+      await recarga.soltar();
+
+      expect(screen.getByText("Ana")).toBeInTheDocument();
+      expect(screen.queryByText("Fantasma")).not.toBeInTheDocument();
+      expect(screen.getByText(INTERRUMPIDA, { exact: false })).toBeInTheDocument();
+    },
+  );
+
+  test("un error tardío no llega a la pantalla", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const wallet = await entrar();
+    const firma = retener(wallet, "eth_sendTransaction");
+    await votar();
+    await firma.recibida();
+    await cambiarRed(wallet, SEPOLIA);
+    await cambiarRed(wallet, HARDHAT);
+    wallet.fallos.eth_sendTransaction = errorWallet(4001);
+
+    await firma.soltar();
+
+    expect(avisos()).toEqual([INTERRUMPIDA]);
+    expect(screen.getByRole("button")).toBeEnabled();
+  });
+
+  test("si cambia mientras estima el gas, no llega a pedir la firma", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const wallet = await entrar();
+    const estimacion = retener(wallet, "eth_estimateGas");
+    await votar();
+    await estimacion.recibida();
+
+    await cambiarRed(wallet, SEPOLIA);
+    await estimacion.soltar();
+
+    expect(wallet.pedidos).not.toContain("eth_sendTransaction");
+    expect(avisos()).toEqual([INTERRUMPIDA, avisoOtraRed("Hardhat local")]);
+  });
+
+  test("con la firma abierta, si después se firma la pantalla no cambia", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const wallet = await entrar();
+    const firma = retener(wallet, "eth_sendTransaction");
+    await votar();
+    await firma.recibida();
+
+    await cambiarRed(wallet, SEPOLIA);
+    await firma.soltar();
+
+    // La solicitud ya estaba en la wallet: la app no puede retirarla
+    expect(wallet.enviadas).toHaveLength(1);
+    expect(avisos()).toEqual([INTERRUMPIDA, avisoOtraRed("Hardhat local")]);
+  });
+
+  test("también cierra la sesión del administrador", async () => {
+    const wallet = await entrar({ cuenta: ADMIN });
+
+    await cambiarRed(wallet, SEPOLIA);
+
+    expect(screen.queryByText(/Panel Administrativo/)).not.toBeInTheDocument();
+    expect(botonCambiar()).toBeEnabled();
+  });
+});
+
+test("escucha chainChanged una sola vez y deja de hacerlo al desmontar, también en StrictMode", () => {
+  simularWallet();
+  const alta = vi.spyOn(window.ethereum, "on");
+  const baja = vi.spyOn(window.ethereum, "removeListener");
+  const deRed = (espia) => espia.mock.calls.filter(([evento]) => evento === "chainChanged").map(([, f]) => f);
+
+  const { unmount } = render(<App />, { wrapper: StrictMode });
+  expect(deRed(alta).length - deRed(baja).length).toBe(1);
+  unmount();
+
+  expect(deRed(baja)).toEqual(deRed(alta));
 });

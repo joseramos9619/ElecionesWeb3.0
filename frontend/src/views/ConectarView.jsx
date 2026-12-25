@@ -1,6 +1,6 @@
 import { NOMBRE_RED } from "../constants/red";
 
-export default function ConectarView({ onConectar, error, otraRed, pasoConexion }) {
+export default function ConectarView({ onConectar, error, avisoOperacion, otraRed, pasoConexion }) {
   let textoBoton = error ? "Reintentar" : "Conectar con MetaMask";
   if (otraRed) textoBoton = `Cambiar a la red ${NOMBRE_RED}`;
   if (pasoConexion === "wallet") textoBoton = "Esperando a MetaMask...";
@@ -25,6 +25,7 @@ export default function ConectarView({ onConectar, error, otraRed, pasoConexion 
         >
           {textoBoton}
         </button>
+        {avisoOperacion && <p className="mensaje-error" role="alert">{avisoOperacion}</p>}
         {mensaje && <p className="mensaje-error" role="alert">{mensaje}</p>}
         <p className="nota">
           Necesitas MetaMask instalado y tu wallet autorizada por el administrador.
