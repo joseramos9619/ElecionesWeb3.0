@@ -1,14 +1,21 @@
 import { useState, useEffect } from "react";
 import { ethers } from "ethers";
 import { CONTRATO_ADDRESS, CONTRATO_ABI } from "../constants/contrato";
+import { CHAIN_ID, NOMBRE_RED } from "../constants/red";
 
 const MENSAJE_CANCELADA = "Cancelaste la solicitud en MetaMask.";
+const MENSAJE_OTRA_RED = `MetaMask está en otra red. Esta elección usa la red ${NOMBRE_RED}. Cambia a esa red en MetaMask y pulsa «Reintentar».`;
+
+const enRedEsperada = async (provider) =>
+  Number(await provider.send("eth_chainId", [])) === CHAIN_ID;
 
 function mensajeConexion(e) {
   if (e?.code === "ACTION_REJECTED") return MENSAJE_CANCELADA;
   if (e?.error?.code === -32002) return "MetaMask tiene una solicitud pendiente. Abre la extensión y respóndela.";
-  if (e?.code === "BAD_DATA") return "No encontramos la elección en esta red. Pregunta al administrador qué red debes elegir en MetaMask.";
-  if (e?.code === "CALL_EXCEPTION") return "No pudimos leer la elección. Revisa tu conexión y la red elegida en MetaMask, y vuelve a intentarlo.";
+  // ethers lo lanza si la red cambia a mitad de la conexión
+  if (e?.code === "NETWORK_ERROR") return MENSAJE_OTRA_RED;
+  if (e?.code === "BAD_DATA") return `No encontramos la elección en la red ${NOMBRE_RED}. Avisa al administrador.`;
+  if (e?.code === "CALL_EXCEPTION") return "No pudimos leer la elección. Revisa tu conexión y vuelve a intentarlo.";
   return "No pudimos conectar. Vuelve a intentarlo; si sigue fallando, avisa al administrador.";
 }
 
@@ -50,16 +57,30 @@ export function useContrato() {
       setError("Falta configurar la elección. Avisa al administrador (VITE_CONTRACT_ADDRESS vacía o no válida).");
       return;
     }
+    if (!CHAIN_ID) {
+      setError("Falta configurar la elección. Avisa al administrador (VITE_CHAIN_ID vacía o no válida).");
+      return;
+    }
     try {
       setPasoConexion("wallet");
-      const provider = new ethers.BrowserProvider(window.ethereum);
+      const provider = new ethers.BrowserProvider(window.ethereum, CHAIN_ID);
       await provider.send("eth_requestAccounts", []);
+      // Antes de leer: en otra red no se consulta el contrato
+      if (!(await enRedEsperada(provider))) {
+        setError(MENSAJE_OTRA_RED);
+        return;
+      }
       const signer = await provider.getSigner();
       const cuentaActual = (await signer.getAddress()).toLowerCase();
 
       setPasoConexion("contrato");
       const instance = new ethers.Contract(ethers.getAddress(CONTRATO_ADDRESS), CONTRATO_ABI, signer);
       await cargarEstado(instance, cuentaActual);
+      // La red pudo cambiar mientras se leía
+      if (!(await enRedEsperada(provider))) {
+        setError(MENSAJE_OTRA_RED);
+        return;
+      }
       setContrato(instance);
       setCuenta(cuentaActual);
     } catch (e) {

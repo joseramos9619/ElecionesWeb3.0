@@ -114,12 +114,12 @@ describe("al conectar", () => {
     {
       caso: "una red sin el contrato",
       respuestas: { eth_call: "0x" },
-      mensaje: "No encontramos la elección en esta red.",
+      mensaje: "No encontramos la elección en la red Hardhat local. Avisa al administrador.",
     },
     {
       caso: "el nodo caído",
       fallos: { eth_call: errorWallet(-32603) },
-      mensaje: "No pudimos leer la elección.",
+      mensaje: "No pudimos leer la elección. Revisa tu conexión y vuelve a intentarlo.",
     },
   ])("con $caso lo explica y permite reintentar", async ({ fallos, respuestas, mensaje }) => {
     const registrado = espiarConsola();
