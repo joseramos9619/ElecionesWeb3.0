@@ -13,6 +13,28 @@ Formato de cada entrada:
 
 ---
 
+## 2026-12-25 (#19, dependencias del frontend)
+
+**Hecho:**
+
+- #7 mergeado en el PR #21.
+- #19 en la rama `feature/19-dependencias-frontend`: solo cambia `frontend/package-lock.json`. `npm audit` pasa de 15 avisos (2 críticos, 7 altos y 6 moderados) a 0. Versiones: vite 8.0.16 → 8.4.4, ethers 6.16.0 → 6.18.0, eslint 10.4.1 → 10.17.0, cross-spawn 7.0.6 → 7.1.2 y ws 8.17.1 → 8.23.1.
+- Comprobado: las 27 pruebas pasan y los 3 fallos esperados siguen igual, además de lint, build, `npm run dev` y `npm run preview`. Con un nodo Hardhat real y ethers 6.18.0, la web muestra los mismos mensajes que con 6.16.0. No probado con la extensión real de MetaMask.
+- Encontrado: `npm ci` en `frontend/` falla con npm 10 desde el #7 (falta `@noble/hashes@2.5.1` en el lock, por jsdom). Con npm 11 y con `npm install` funciona. Sin issue todavía.
+
+**Decisiones:**
+
+- Usar solo versiones publicadas al menos una semana antes (`npm audit fix --before=2026-12-18`), para reducir el riesgo de instalar una versión manipulada que aún no tiene aviso. Excepción: ethers 6.18.0 (publicada el 19 de diciembre), porque la 6.17.0 arrastra un aviso alto por `ws`.
+
+**Pendiente:**
+
+- Probar con la extensión real de MetaMask.
+- Abrir el PR del #19 hacia `develop`.
+- Decidir el fallo de `npm ci` con npm 10 antes del #10.
+- Seguir con el #5.
+
+---
+
 ## 2026-12-25 (#7, pruebas del frontend)
 
 **Hecho:**
