@@ -1,22 +1,42 @@
 import { useState, useEffect } from "react";
 import { ethers } from "ethers";
 import { CONTRATO_ADDRESS, CONTRATO_ABI } from "../constants/contrato";
-import { CHAIN_ID, NOMBRE_RED } from "../constants/red";
+import { CHAIN_ID, DATOS_RED, NOMBRE_RED } from "../constants/red";
 
 const MENSAJE_CANCELADA = "Cancelaste la solicitud en MetaMask.";
-const MENSAJE_OTRA_RED = `MetaMask está en otra red. Esta elección usa la red ${NOMBRE_RED}. Cambia a esa red en MetaMask y pulsa «Reintentar».`;
 
 const enRedEsperada = async (provider) =>
   Number(await provider.send("eth_chainId", [])) === CHAIN_ID;
 
+// 4902: MetaMask no tiene la red. En el móvil puede llegar anidado dentro de otro error
+const redDesconocida = (e) =>
+  e?.error?.code === 4902 || e?.error?.data?.originalError?.code === 4902;
+
+async function pedirCambioDeRed(provider) {
+  const chainId = ethers.toQuantity(CHAIN_ID);
+  const cambiar = () => provider.send("wallet_switchEthereumChain", [{ chainId }]);
+  try {
+    await cambiar();
+  } catch (e) {
+    if (!redDesconocida(e) || !DATOS_RED) throw e;
+    await provider.send("wallet_addEthereumChain", [{ chainId, ...DATOS_RED }]);
+    await cambiar();
+  }
+}
+
 function mensajeConexion(e) {
   if (e?.code === "ACTION_REJECTED") return MENSAJE_CANCELADA;
   if (e?.error?.code === -32002) return "MetaMask tiene una solicitud pendiente. Abre la extensión y respóndela.";
-  // ethers lo lanza si la red cambia a mitad de la conexión
-  if (e?.code === "NETWORK_ERROR") return MENSAJE_OTRA_RED;
   if (e?.code === "BAD_DATA") return `No encontramos la elección en la red ${NOMBRE_RED}. Avisa al administrador.`;
   if (e?.code === "CALL_EXCEPTION") return "No pudimos leer la elección. Revisa tu conexión y vuelve a intentarlo.";
   return "No pudimos conectar. Vuelve a intentarlo; si sigue fallando, avisa al administrador.";
+}
+
+function mensajeCambioDeRed(e) {
+  // Cancelada o pendiente: se explica igual que al conectar
+  if (e?.code === "ACTION_REJECTED" || e?.error?.code === -32002) return mensajeConexion(e);
+  if (redDesconocida(e)) return `Tu MetaMask no tiene la red ${NOMBRE_RED}. Pide al administrador los datos para agregarla.`;
+  return `No pudimos cambiar de red. Cambia a la red ${NOMBRE_RED} desde MetaMask y vuelve a intentarlo.`;
 }
 
 function mensajeTransaccion(e) {
@@ -46,8 +66,9 @@ export function useContrato() {
   const [error, setError] = useState(null);
   const [txExitosa, setTxExitosa] = useState(null);
   const [pasoConexion, setPasoConexion] = useState(null); // null | "wallet" | "contrato"
+  const [otraRed, setOtraRed] = useState(false);
 
-  const conectarWallet = async () => {
+  const conectar = async (cambiarRed) => {
     setError(null);
     if (!window.ethereum) {
       setError("No encontramos MetaMask. Instálalo desde metamask.io y recarga la página.");
@@ -65,11 +86,20 @@ export function useContrato() {
       setPasoConexion("wallet");
       const provider = new ethers.BrowserProvider(window.ethereum, CHAIN_ID);
       await provider.send("eth_requestAccounts", []);
-      // Antes de leer: en otra red no se consulta el contrato
-      if (!(await enRedEsperada(provider))) {
-        setError(MENSAJE_OTRA_RED);
-        return;
+      // La persona pudo cambiarla a mano: entonces no hace falta pedirlo
+      if (cambiarRed && !(await enRedEsperada(provider))) {
+        try {
+          await pedirCambioDeRed(provider);
+        } catch (e) {
+          registrarError(e);
+          setError(mensajeCambioDeRed(e));
+          return;
+        }
       }
+      // Antes de leer: en otra red no se consulta el contrato. Se comprueba también tras un cambio
+      const redCorrecta = await enRedEsperada(provider);
+      setOtraRed(!redCorrecta);
+      if (!redCorrecta) return;
       const signer = await provider.getSigner();
       const cuentaActual = (await signer.getAddress()).toLowerCase();
 
@@ -78,14 +108,16 @@ export function useContrato() {
       await cargarEstado(instance, cuentaActual);
       // La red pudo cambiar mientras se leía
       if (!(await enRedEsperada(provider))) {
-        setError(MENSAJE_OTRA_RED);
+        setOtraRed(true);
         return;
       }
       setContrato(instance);
       setCuenta(cuentaActual);
     } catch (e) {
       registrarError(e);
-      setError(mensajeConexion(e));
+      // ethers lo lanza si la red cambia a mitad de la conexión
+      if (e?.code === "NETWORK_ERROR") setOtraRed(true);
+      else setError(mensajeConexion(e));
     } finally {
       setPasoConexion(null);
     }
@@ -181,7 +213,9 @@ export function useContrato() {
     error,
     txExitosa,
     pasoConexion,
-    conectarWallet,
+    otraRed,
+    conectarWallet: () => conectar(false),
+    cambiarRed: () => conectar(true),
     registrarCandidato,
     autorizarVotante,
     emitirVoto,
