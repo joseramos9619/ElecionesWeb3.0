@@ -13,6 +13,28 @@ Formato de cada entrada:
 
 ---
 
+## 2026-12-25 (#7, pruebas del frontend)
+
+**Hecho:**
+
+- #4 mergeado en el PR #18.
+- #7 en la rama `feature/7-pruebas-frontend`: Vitest con jsdom y Testing Library en `frontend/`. Son 30 pruebas: 27 pasan y 3 son fallos esperados (`test.fails`) de los errores #6 (empate y sin votos) y #15 (papeleta con las urnas cerradas). No necesitan nodo, MetaMask ni `.env`. Probado con Node 26.15.1.
+- Protegidas `main` y `develop` contra borrados y push forzados. Activados el escaneo de secretos y las alertas de Dependabot.
+- Creados el #19 (dependencias del frontend con avisos de seguridad) y el #20 (dependencias de `contracts`), en la Fase 1.
+
+**Decisiones:**
+
+- Las pruebas del frontend simulan solo la wallet y usan ethers real. Ver [0002](decisiones/0002-pruebas-del-frontend.md).
+- Las ramas protegidas no exigen PR, porque `git flow release finish` sube `main` y `develop` directamente.
+
+**Pendiente:**
+
+- Abrir el PR del #7 hacia `develop`.
+- Seguir con el #19: actualiza ethers, y ahora las pruebas del #7 comprueban la conexión y las transacciones.
+- Después, el #5.
+
+---
+
 ## 2026-12-24 (#4, errores de conexión)
 
 **Hecho:**

@@ -4,6 +4,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+### Agregado
+
+- Pruebas automáticas del frontend (`npm test` en `frontend/`), que no necesitan nodo ni MetaMask. Cubren qué pantalla ve cada rol, los resultados, la conexión y sus errores, y el voto (#7).
+
 ### Corregido
 
 - La web ya no muestra «Sin acceso» cuando falla la conexión. Mientras conecta, el botón indica el paso («Esperando a MetaMask...» o «Cargando la elección...»), y si falla muestra el motivo con «Reintentar» (#4).
