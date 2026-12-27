@@ -32,8 +32,9 @@ export const errorWallet = (code, message = "fallo simulado") =>
  * La red activa es `chainId`, en hexadecimal como en MetaMask; `redes` son las que la
  * wallet conoce y `agregadas`, las recibidas con wallet_addEthereumChain, que además
  * cambia a la red agregada. `cambiarRed` imita un cambio de red y emite `chainChanged`.
- * `emitir` envía un evento a la app: `accountsChanged` lleva la lista de cuentas, y no
- * cambia la que devuelven eth_accounts y eth_requestAccounts.
+ * La cuenta activa es `cuenta`; con `null` no hay ninguna, como con la wallet bloqueada.
+ * `cambiarCuenta` la cambia y emite `accountsChanged` con la lista de cuentas.
+ * `emitir` envía un evento a la app sin cambiar la red ni la cuenta.
  * Como MetaMask, al recibir un envío con un `chainId` distinto del de la red activa lo
  * rechaza sin enviarlo.
  */
@@ -48,6 +49,7 @@ export function simularWallet({
     pedidos: [],
     enviadas: [],
     agregadas: [],
+    cuenta,
     chainId,
     redes: [...new Set([HARDHAT, chainId])],
     emitir: (evento, dato) => oyentes.emit(evento, dato),
@@ -55,6 +57,10 @@ export function simularWallet({
       if (nueva === wallet.chainId) return;
       wallet.chainId = nueva;
       wallet.emitir("chainChanged", nueva);
+    },
+    cambiarCuenta(nueva) {
+      wallet.cuenta = nueva;
+      wallet.emitir("accountsChanged", nueva ? [nueva] : []);
     },
     fallos: {},
     respuestas: {},
@@ -82,9 +88,10 @@ export function simularWallet({
     to: enviada.to,
   });
 
+  const cuentas = () => (wallet.cuenta ? [wallet.cuenta] : []);
   const metodos = {
-    eth_requestAccounts: () => [cuenta],
-    eth_accounts: () => [cuenta],
+    eth_requestAccounts: cuentas,
+    eth_accounts: cuentas,
     eth_chainId: () => wallet.chainId,
     wallet_switchEthereumChain: ([{ chainId }]) => {
       if (!wallet.redes.includes(chainId)) throw errorWallet(4902);

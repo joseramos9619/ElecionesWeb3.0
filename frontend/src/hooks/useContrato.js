@@ -4,13 +4,19 @@ import { CONTRATO_ADDRESS, CONTRATO_ABI } from "../constants/contrato";
 import { CHAIN_ID, DATOS_RED, NOMBRE_RED } from "../constants/red";
 
 const MENSAJE_CANCELADA = "Cancelaste la solicitud en MetaMask.";
-const MENSAJE_SIN_COMPROBAR = "No pudimos comprobar la red y no se envió nada. Revisa tu conexión y vuelve a intentarlo.";
+const MENSAJE_SIN_COMPROBAR = "No pudimos comprobar MetaMask y no se envió nada. Revisa tu conexión y vuelve a intentarlo.";
 const MENSAJE_RED_CAMBIO = "La red de MetaMask cambió mientras conectábamos. Vuelve a conectar.";
+const MENSAJE_CUENTA_CAMBIO = "La cuenta de MetaMask cambió mientras conectábamos. Vuelve a conectar.";
+const MENSAJE_CUENTA_SALIO = "Cerramos tu sesión porque la cuenta de MetaMask cambió o se desconectó. Vuelve a conectar.";
 const MENSAJE_OPERACION_INTERRUMPIDA = "Cambiaste de red o de cuenta con una operación en curso. Puede haberse guardado: compruébalo en la actividad de MetaMask antes de repetirla.";
 const SIN_DATOS = { adminAddr: null, candidatos: [], urnasCerradas: false, estaAutorizado: false, yaVoto: false };
 
 const enRedEsperada = async (provider) =>
   Number(await provider.send("eth_chainId", [])) === CHAIN_ID;
+
+// En minúsculas. Sin cuenta (permiso retirado o wallet bloqueada) no hay ninguna
+const cuentaActiva = async (provider) =>
+  (await provider.send("eth_accounts", []))[0]?.toLowerCase();
 
 // 4902: MetaMask no tiene la red. En el móvil puede llegar anidado dentro de otro error
 const redDesconocida = (e) =>
@@ -98,23 +104,27 @@ export function useContrato() {
   const [otraRed, setOtraRed] = useState(false);
   const [avisoOperacion, setAvisoOperacion] = useState(null);
   // Refs: el listener de la wallet necesita el valor actual, sin esperar a otro renderizado
-  const sesion = useRef(null); // { provider, enCurso } mientras hay una sesión abierta
+  const sesion = useRef(null); // { provider, cuenta, enCurso } mientras hay una sesión abierta
+  const cuentaInterrumpida = useRef(null); // la que envió la operación del aviso
   const haIntentado = useRef(false);
   const salidasDeRed = useRef(0); // veces que la wallet pasó a otra red
 
   // Lo que quede pendiente de la sesión cerrada ya no debe tocar la pantalla
-  const cerrarSesion = useCallback(() => {
+  const cerrarSesion = useCallback((motivo = null) => {
     const abierta = sesion.current;
     if (!abierta) return;
     sesion.current = null;
     abierta.provider.destroy(); // también impide un envío que aún no llegó a MetaMask
-    if (abierta.enCurso) setAvisoOperacion(MENSAJE_OPERACION_INTERRUMPIDA);
+    if (abierta.enCurso) {
+      cuentaInterrumpida.current = abierta.cuenta;
+      setAvisoOperacion(MENSAJE_OPERACION_INTERRUMPIDA);
+    }
     setContrato(null);
     setCuenta(null);
     setDatos(SIN_DATOS);
     setCargando(false);
     setTxExitosa(null);
-    setError(null);
+    setError(abierta.enCurso ? null : motivo); // con el aviso de operación ya queda explicado
   }, []);
 
   const conectar = async (cambiarRed) => {
@@ -166,14 +176,21 @@ export function useContrato() {
       setPasoConexion("contrato");
       const instance = new ethers.Contract(ethers.getAddress(CONTRATO_ADDRESS), CONTRATO_ABI, signer);
       const leidos = await leerEstado(instance, cuentaActual);
-      // La red pudo cambiar mientras se leía, incluso ida y vuelta
-      if (!(await enRedEsperada(provider)) || salioDeLaRed()) {
+      // La red o la cuenta pudieron cambiar mientras se leía; la red, incluso ida y vuelta
+      const [sigueEnRed, activa] = await Promise.all([enRedEsperada(provider), cuentaActiva(provider)]);
+      if (!sigueEnRed || salioDeLaRed()) {
         await descartarConexion();
         return;
       }
-      sesion.current = { provider, enCurso: false };
-      // Si el voto ya consta, no queda nada que comprobar. El admin puede tener otra operación pendiente
-      if (leidos.yaVoto && cuentaActual !== leidos.adminAddr) setAvisoOperacion(null);
+      if (activa !== cuentaActual) {
+        setError(MENSAJE_CUENTA_CAMBIO);
+        return;
+      }
+      sesion.current = { provider, cuenta: cuentaActual, enCurso: false };
+      // Si el voto de quien envió la operación ya consta, no queda nada que comprobar.
+      // El admin puede tener otra operación pendiente
+      const mismaCuenta = cuentaActual === cuentaInterrumpida.current;
+      if (mismaCuenta && leidos.yaVoto && cuentaActual !== leidos.adminAddr) setAvisoOperacion(null);
       setDatos(leidos);
       setContrato(instance);
       setCuenta(cuentaActual);
@@ -204,15 +221,20 @@ export function useContrato() {
     return () => wallet.removeListener("chainChanged", alCambiarRed);
   }, [cerrarSesion]);
 
-  // Detectar cambio de cuenta en MetaMask
+  // Detectar cambio de cuenta en MetaMask. MetaMask también avisa al conceder el primer permiso:
+  // sin sesión no se hace nada, y la conexión comprueba la cuenta activa antes de entrar
   useEffect(() => {
-    if (!window.ethereum) return;
-    const handleCambio = () => window.location.reload();
-    window.ethereum.on("accountsChanged", handleCambio);
-    return () => window.ethereum.removeListener("accountsChanged", handleCambio);
-  }, []);
+    const wallet = window.ethereum;
+    if (!wallet) return;
+    const alCambiarCuenta = ([activa]) => {
+      if (!sesion.current || activa?.toLowerCase() === sesion.current.cuenta) return;
+      cerrarSesion(MENSAJE_CUENTA_SALIO);
+    };
+    wallet.on("accountsChanged", alCambiarCuenta);
+    return () => wallet.removeListener("accountsChanged", alCambiarCuenta);
+  }, [cerrarSesion]);
 
-  // Toda escritura pasa por aquí: así ninguna sale sin comprobar la red ni sin chainId
+  // Toda escritura pasa por aquí: así ninguna sale sin comprobar la red y la cuenta, ni sin chainId
   async function ejecutarTx(metodo, args, mensajeExito) {
     const estaSesion = sesion.current;
     const terminada = () => estaSesion !== sesion.current;
@@ -221,12 +243,20 @@ export function useContrato() {
     setError(null);
     setTxExitosa(null);
     try {
-      // La wallet puede haber cambiado de red sin emitir chainChanged
-      const enRed = await enRedEsperada(estaSesion.provider);
+      // La wallet puede haber cambiado de red o de cuenta sin avisar
+      const [enRed, activa] = await Promise.all([
+        enRedEsperada(estaSesion.provider),
+        cuentaActiva(estaSesion.provider),
+      ]);
       if (terminada()) return;
       if (!enRed) {
         cerrarSesion();
         setOtraRed(true);
+        return;
+      }
+      // Se firmaría con la cuenta que abrió la sesión, no con la activa
+      if (activa !== estaSesion.cuenta) {
+        cerrarSesion(MENSAJE_CUENTA_SALIO);
         return;
       }
       // Solo desde aquí hay algo que pueda guardarse
