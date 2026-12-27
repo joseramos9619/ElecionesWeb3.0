@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import App from "../App";
@@ -13,6 +13,9 @@ const CAMBIAR = "Cambiar a la red Hardhat local";
 const OTRA_RED = "MetaMask está en otra red. Esta elección usa la red Hardhat local.";
 const CANCELADA = "Cancelaste la solicitud en MetaMask.";
 const PENDIENTE = "MetaMask tiene una solicitud pendiente. Abre la extensión y respóndela.";
+const CUENTA_SALIO = "Cerramos tu sesión porque la cuenta de MetaMask cambió o se desconectó. Vuelve a conectar.";
+const SIN_PERMISO =
+  "MetaMask no envió la operación porque esta cuenta no tiene permiso en la red Hardhat local. Recarga la página, conecta de nuevo y vuelve a intentarlo.";
 
 const pulsar = (nombre) => userEvent.click(screen.getByRole("button", { name: nombre }));
 const conectar = () => pulsar("Conectar con MetaMask");
@@ -48,12 +51,17 @@ const sinPermisosPorRed = (codigo) =>
     if (conCadenas(solicitud)) throw errorWallet(codigo);
   });
 
-// Recorre la papeleta hasta que el envío llega a la wallet
-async function votar(wallet) {
+// Recorre la papeleta hasta pedir la firma
+async function firmar() {
   await papeleta();
   await pulsar(/Ana/);
   await pulsar("Confirmar voto");
   await pulsar("Firmar y emitir");
+}
+
+// Y espera a que el envío llegue a la wallet
+async function votar(wallet) {
+  await firmar();
   await vi.waitFor(() => expect(wallet.enviadas).toHaveLength(1));
 }
 
@@ -267,5 +275,55 @@ describe("permiso por red (#26)", () => {
 
     expect(await papeleta()).toBeInTheDocument();
     expect(wallet.agregadas).toHaveLength(1);
+  });
+
+  // La cuenta conserva permiso en otra red, pero no en la activa: MetaMask responde 4100
+  async function votarSinPermiso() {
+    const wallet = abrirApp();
+    await conectar();
+    await papeleta();
+    wallet.redesPermitidas = [MAINNET];
+    await firmar();
+    await screen.findByText(/MetaMask no envió la operación|No pudimos confirmar/);
+    return wallet;
+  }
+
+  test("sin permiso en la red, explica que el voto no se envió y qué hacer", async () => {
+    const wallet = await votarSinPermiso();
+
+    expect(document.querySelector(".alerta-error").textContent).toBe(`${SIN_PERMISO} ✕`);
+    expect(pedidos(wallet, "eth_sendTransaction")).toHaveLength(1);
+    expect(wallet.enviadas).toEqual([]);
+  });
+
+  test.each([
+    { caso: "de cuenta", cambio: (w) => w.cambiarCuenta(OTRA), mensaje: CUENTA_SALIO },
+    { caso: "de red", cambio: (w) => w.cambiarRed(MAINNET), mensaje: OTRA_RED },
+  ])("tras ese rechazo, un cambio $caso no avisa de una operación por comprobar", async ({ cambio, mensaje }) => {
+    const wallet = await votarSinPermiso();
+
+    await act(() => cambio(wallet));
+
+    expect(screen.getAllByRole("alert").map((aviso) => aviso.textContent)).toEqual([mensaje]);
+  });
+
+  test("si el 4100 llega después de enviar, no dice que no se envió", async () => {
+    const wallet = abrirApp();
+    await conectar();
+    wallet.fallos.eth_getTransactionReceipt = errorWallet(4100);
+
+    await votar(wallet);
+
+    expect(await screen.findByText(/No pudimos confirmar la operación/)).toBeInTheDocument();
+  });
+
+  test("tras ese rechazo, recargar y conectar permite votar", async () => {
+    const wallet = await votarSinPermiso();
+
+    wallet.cerrarPagina();
+    render(<App />);
+    await conectar();
+
+    await votar(wallet);
   });
 });

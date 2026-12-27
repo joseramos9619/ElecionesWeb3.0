@@ -99,6 +99,11 @@ function mensajeCambioDeRed(e) {
 const rechazadaPorChainId = (e) =>
   e?.error?.code === -32602 && !!e.error.message?.includes("chainId must match");
 
+// 4100: la cuenta no tiene permiso en la red activa. MetaMask rechaza el envío sin abrir ventana.
+// Se mira el método porque en una consulta posterior el envío ya estaría hecho
+const sinPermiso = (e) =>
+  e?.error?.code === 4100 && e.payload?.method === "eth_sendTransaction";
+
 const motivoEnTexto = (e) => e?.message?.match(/reverted with reason string '(.+?)'/)?.[1];
 
 // Solo en estos casos consta que la operación no queda pendiente ni se guardó.
@@ -106,6 +111,7 @@ const motivoEnTexto = (e) => e?.message?.match(/reverted with reason string '(.+
 const falloDefinitivo = (e) =>
   e?.code === "ACTION_REJECTED" ||
   rechazadaPorChainId(e) ||
+  sinPermiso(e) ||
   !!motivoEnTexto(e) ||
   (e?.code === "CALL_EXCEPTION" && (!!e.receipt || e.action === "estimateGas"));
 
@@ -113,6 +119,9 @@ function mensajeTransaccion(e) {
   if (e?.code === "ACTION_REJECTED") return MENSAJE_CANCELADA;
   if (rechazadaPorChainId(e)) {
     return `MetaMask no envió la operación porque no está en la red ${NOMBRE_RED}. Cambia a esa red y vuelve a intentarlo.`;
+  }
+  if (sinPermiso(e)) {
+    return `MetaMask no envió la operación porque esta cuenta no tiene permiso en la red ${NOMBRE_RED}. Recarga la página, conecta de nuevo y vuelve a intentarlo.`;
   }
   // Solo se muestra el motivo de un require: ethers usa `reason` también en otros errores
   if (e?.revert?.name === "Error") return e.revert.args[0];
