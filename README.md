@@ -79,13 +79,15 @@ Navegador (React) → MetaMask → Red Ethereum → VotacionEscolar.sol
 
    Necesita que el nodo del paso anterior esté en marcha.
 
-4. **Configura la dirección del contrato.** Desde la raíz, crea el archivo `frontend/.env` y pon en `VITE_CONTRACT_ADDRESS` la dirección que mostró el paso anterior:
+4. **Configura la elección.** Desde la raíz, crea el archivo `frontend/.env` y pon en `VITE_CONTRACT_ADDRESS` la dirección que mostró el paso anterior. `VITE_CHAIN_ID` ya viene con `31337`, la red local:
 
    ```bash
    cp frontend/.env.example frontend/.env
    ```
 
-5. **Prepara MetaMask.** Agrega una red con la URL RPC `http://127.0.0.1:8545` y el identificador de cadena `31337`. Después importa con su clave privada la cuenta `#0`, que es la administradora, y alguna otra para votar.
+   Si ya tenías `frontend/.env` de antes, añade `VITE_CHAIN_ID`: no tiene valor por defecto.
+
+5. **Prepara MetaMask.** Agrega una red con la URL RPC `http://127.0.0.1:8545` y el identificador de cadena `31337`. Si no la agregas, la web ofrece hacerlo al cambiar de red (ver [Problemas frecuentes](#problemas-frecuentes)). Después importa con su clave privada la cuenta `#0`, que es la administradora, y alguna otra para votar.
 
    Estas claves son públicas: úsalas solo en la red local y nunca les envíes fondos reales.
 
@@ -96,7 +98,9 @@ Navegador (React) → MetaMask → Red Ethereum → VotacionEscolar.sol
    npm run dev
    ```
 
-Con la cuenta `#0` verás el panel administrativo. Registra candidatos, autoriza la dirección de otra cuenta y cambia a ella en MetaMask para votar.
+Con la cuenta `#0` verás el panel administrativo. Registra candidatos y autoriza la dirección de otra cuenta.
+
+Para votar con esa cuenta, conéctala primero a la web desde MetaMask, y comprueba que la web muestra su dirección antes de votar. Cambiar a una cuenta que nunca se conectó a la web puede dejar la web con la cuenta anterior (#24). Lo más seguro es usar un perfil de navegador por votante, cada uno con su MetaMask.
 
 ### Con PM2 (opcional)
 
@@ -131,6 +135,7 @@ pm2 start ecosystem.config.js   # desde la raíz: arranca el nodo (contracts) y 
 | Variable                | Dónde           | Para qué                                              |
 | ----------------------- | --------------- | ----------------------------------------------------- |
 | `VITE_CONTRACT_ADDRESS` | `frontend/.env` | Dirección del contrato que usa la web                 |
+| `VITE_CHAIN_ID`         | `frontend/.env` | Red del contrato, en decimal: `31337` (local) o `11155111` (Sepolia) |
 | `SEPOLIA_RPC_URL`       | Terminal        | URL del nodo RPC para desplegar en Sepolia            |
 | `PRIVATE_KEY`           | Terminal        | Clave de la wallet que despliega y será administradora |
 
@@ -146,6 +151,7 @@ contracts/
 frontend/src/
   hooks/useContrato.js            conexión con MetaMask, lecturas y transacciones
   constants/contrato.js           dirección y ABI del contrato
+  constants/red.js                red de la elección (VITE_CHAIN_ID) y datos para agregarla a MetaMask
   views/                          pantallas: conectar, administrar, votar y resultados
   App.test.jsx                    pruebas de la app
   hooks/useContrato.test.jsx      pruebas de la conexión y las transacciones
@@ -161,13 +167,19 @@ Si cambias las funciones o los eventos del contrato, actualiza también el ABI d
 
 - **Empates:** con las urnas cerradas, la web muestra como ganador al primer candidato registrado entre los empatados, incluso si nadie votó. El conteo sí es correcto.
 - **Resultados:** aunque la pantalla dice «en vivo», los votos de otras personas solo aparecen al recargar la página.
-- **Red:** la web no comprueba que MetaMask esté en la red correcta. Si en la red elegida no hay contrato en la dirección configurada, avisa con «No encontramos la elección en esta red»; si hay otro contrato en esa misma dirección, no lo detecta. La validación de la red está en el #5.
+- **Red:** la web comprueba la red antes de leer la elección y antes de cada operación. No distingue dos nodos locales con el mismo identificador (`31337`), aunque uno esté en otro equipo. Si en la red elegida no hay contrato en la dirección configurada, avisa con «No encontramos la elección en la red…»; si hay otro contrato en esa misma dirección, no lo detecta.
+- **Cuentas:** cambiar a una cuenta de MetaMask que nunca se conectó a la web puede dejar la web con la cuenta anterior, y se puede votar con ella sin darse cuenta (#24). Hasta resolverlo, usa un perfil de navegador por votante.
+- **Operaciones sin confirmar:** si una operación pudo enviarse sin que la web lo confirme, aparece un aviso para comprobarla en MetaMask antes de repetirla. El aviso solo está en memoria: recargar la página lo borra. Puede salir aunque no se enviara nada, si el nodo falla justo antes de enviar, y podría retirarse antes de tiempo (#17).
 - **Costo:** cada voto es una transacción, así que cada votante necesita fondos para el gas de la red que se use.
 
 ## Problemas frecuentes
 
-- **Aparece «Falta configurar la elección».** `VITE_CONTRACT_ADDRESS` está vacía o no es una dirección válida. Este aviso sale antes de abrir MetaMask. Pon en `frontend/.env` la dirección que mostró `npm run deploy:local` y reinicia Vite.
-- **Aparece «No encontramos la elección en esta red».** La dirección de `VITE_CONTRACT_ADDRESS` no tiene contrato en la red que usa MetaMask. Comprueba que MetaMask está en la red `31337`. Si ya lo está, es posible que el nodo se haya reiniciado: despliega el contrato de nuevo y actualiza la dirección.
+- **Aparece «Falta configurar la elección».** `VITE_CONTRACT_ADDRESS` o `VITE_CHAIN_ID` está vacía o no es válida. `VITE_CHAIN_ID` tiene que ser un número entero en decimal, como `31337`; en hexadecimal no sirve. Este aviso sale antes de abrir MetaMask. Pon en `frontend/.env` la dirección que mostró `npm run deploy:local` y la red del contrato, y reinicia Vite. Si ya tenías el archivo, añade `VITE_CHAIN_ID`.
+- **Aparece «No encontramos la elección en la red…».** La dirección de `VITE_CONTRACT_ADDRESS` no tiene contrato en la red indicada por `VITE_CHAIN_ID`. Comprueba que MetaMask está en esa red. Si ya lo está, es posible que el nodo se haya reiniciado: despliega el contrato de nuevo y actualiza la dirección.
+- **Aparece «MetaMask está en otra red».** Pulsa el botón «Cambiar a la red…». Si MetaMask no tiene esa red, la web intenta agregarla. Con la red local, la URL es `http://127.0.0.1:8545`, que solo funciona si el nodo corre en este mismo equipo. Sepolia viene incluida en MetaMask.
+- **Aparece «Tu MetaMask no tiene la red…» o «No pudimos cambiar de red».** La web no pudo agregar la red o cambiarla. Cámbiala desde MetaMask (con los datos que dé el administrador, si hace falta) y vuelve a intentarlo.
+- **Aparece «La red o la cuenta cambió con una operación en curso».** Una operación pudo enviarse sin que la web lo confirme. Antes de repetirla, mira la actividad de MetaMask. El aviso desaparece al recargar la página, así que comprueba antes de recargar.
+- **La sesión se cierra al cambiar de cuenta o de red en MetaMask.** Es lo esperado: la web vuelve al inicio, con el aviso de la cuenta o de la red. Vuelve a conectar.
 - **Aparece «No pudimos leer la elección».** No se pudo leer el contrato en la red elegida. Comprueba que el nodo (`npm run node`) sigue en marcha, que MetaMask usa la red `31337` y que la dirección es la actual. Después pulsa «Reintentar».
 - **«Sin acceso»** solo aparece cuando la wallet conectada no está autorizada ni ha votado. Si ves esa pantalla, comunica la dirección que muestra al administrador. Los errores de conexión ya no se muestran así: aparecen en la pantalla de conexión, con «Reintentar». La cuenta administradora nunca ve «Sin acceso», porque entra siempre al panel administrativo.
 - **Todo dejó de funcionar al reiniciar la blockchain local.** El nodo no guarda datos. Despliega el contrato de nuevo, actualiza `VITE_CONTRACT_ADDRESS` y reinicia Vite. Si MetaMask rechaza las transacciones, borra los datos de actividad de la cuenta en su configuración avanzada.

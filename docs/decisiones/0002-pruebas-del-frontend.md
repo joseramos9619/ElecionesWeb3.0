@@ -28,4 +28,3 @@ El frontend no tenía pruebas automáticas. La conexión con MetaMask, los error
   - La extensión real de MetaMask.
   - Las reglas del contrato, que van en `contracts/`.
   - Que el ABI copiado coincida con el contrato: si cambia el contrato y no el ABI, siguen pasando.
-  - La recarga de la página al cambiar de cuenta en MetaMask.
