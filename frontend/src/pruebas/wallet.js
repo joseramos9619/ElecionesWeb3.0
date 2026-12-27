@@ -9,6 +9,9 @@ const abi = new ethers.Interface(CONTRATO_ABI);
 const HASH = "0x" + "11".repeat(32);
 const BLOQUE = "0x" + "22".repeat(32);
 const HARDHAT = "0x7a69"; // 31337, la red local de Hardhat
+const MAINNET = "0x1";
+const SEPOLIA = "0xaa36a7";
+const SIN_PERMISO = "The requested account and/or method has not been authorized by the user.";
 
 // Error con la forma que entrega MetaMask (EIP-1193)
 export const errorWallet = (code, message = "fallo simulado") =>
@@ -34,6 +37,19 @@ export const errorWallet = (code, message = "fallo simulado") =>
  * cambia a la red agregada. `cambiarRed` imita un cambio de red y emite `chainChanged`.
  * La cuenta activa es `cuenta`; con `null` no hay ninguna, como con la wallet bloqueada.
  * `cambiarCuenta` la cambia y emite `accountsChanged` con la lista de cuentas.
+ *
+ * Los permisos imitan los de MetaMask 13.61.1. `redesPermitidas` son las redes en las que la
+ * web tiene permiso sobre `cuenta`; vacía, no tiene ninguno y `eth_accounts` no la devuelve.
+ * `seleccionada` es una cuenta sin permiso elegida en MetaMask: no emite ningún evento.
+ * Las ventanas de MetaMask se aceptan solas (para cancelarlas, `fallos`) y proponen la cuenta
+ * con permiso o, si no hay, la seleccionada.
+ * - `eth_requestAccounts` solo abre ventana sin permiso. Lo concede en las redes conocidas
+ *   menos Sepolia; si Sepolia es la activa, además pasa a la 0x1.
+ * - `wallet_requestPermissions` abre ventana siempre. Con `endowment:permitted-chains` concede
+ *   esas redes, y una desconocida da -32603; sin él, las mismas que `eth_requestAccounts`.
+ * - `wallet_revokePermissions` retira el permiso.
+ * - `wallet_switchEthereumChain` a una red sin permiso lo concede; `wallet_addEthereumChain`, no.
+ * - Enviar sin permiso en la red activa da el error 4100.
  * `emitir` envía un evento a la app sin cambiar la red ni la cuenta.
  * `estadoRecibo` es el resultado con el que se mina: con "0x0" la transacción se revierte.
  * Como MetaMask, al recibir un envío con un `chainId` distinto del de la red activa lo
@@ -51,9 +67,11 @@ export function simularWallet({
     enviadas: [],
     agregadas: [],
     cuenta,
+    seleccionada: null,
+    redesPermitidas: [],
     chainId,
     estadoRecibo: "0x1",
-    redes: [...new Set([HARDHAT, chainId])],
+    redes: [...new Set([MAINNET, HARDHAT, chainId])],
     emitir: (evento, dato) => oyentes.emit(evento, dato),
     cambiarRed(nueva) {
       if (nueva === wallet.chainId) return;
@@ -90,13 +108,50 @@ export function simularWallet({
     to: enviada.to,
   });
 
-  const cuentas = () => (wallet.cuenta ? [wallet.cuenta] : []);
+  const conectada = () => wallet.redesPermitidas.length > 0;
+  const cuentas = () => (conectada() && wallet.cuenta ? [wallet.cuenta] : []);
+  const principales = () => wallet.redes.filter((red) => red !== SEPOLIA);
+  // Como MetaMask, solo avisa si cambia lo que ve la web
+  const fijarPermiso = (redes) => {
+    const antes = String(cuentas());
+    if (!conectada()) wallet.cuenta = wallet.seleccionada ?? wallet.cuenta;
+    wallet.redesPermitidas = redes;
+    if (String(cuentas()) !== antes) wallet.emitir("accountsChanged", cuentas());
+  };
   const metodos = {
-    eth_requestAccounts: cuentas,
+    eth_requestAccounts: () => {
+      if (!conectada()) {
+        fijarPermiso(principales());
+        if (wallet.chainId === SEPOLIA) wallet.cambiarRed(MAINNET);
+      }
+      return cuentas();
+    },
+    wallet_requestPermissions: ([permisos]) => {
+      const pedidas = permisos["endowment:permitted-chains"]?.caveats[0].value;
+      const desconocida = pedidas?.find((red) => !wallet.redes.includes(red));
+      if (desconocida) {
+        throw errorWallet(
+          -32603,
+          `endowment:caip25 error: Received scopeString value(s): eip155:${Number(desconocida)} for caveat of type "authorizedScopes" that are not supported by the wallet.`,
+        );
+      }
+      fijarPermiso(pedidas ?? principales());
+      return Object.keys(permisos).map((parentCapability) => ({ parentCapability }));
+    },
+    wallet_revokePermissions: () => {
+      const antes = cuentas().length;
+      wallet.redesPermitidas = [];
+      if (antes) wallet.emitir("accountsChanged", []);
+      return null;
+    },
     eth_accounts: cuentas,
     eth_chainId: () => wallet.chainId,
     wallet_switchEthereumChain: ([{ chainId }]) => {
       if (!wallet.redes.includes(chainId)) throw errorWallet(4902);
+      // Pedir la red que ya está activa no abre ventana ni concede nada
+      if (conectada() && chainId !== wallet.chainId && !wallet.redesPermitidas.includes(chainId)) {
+        wallet.redesPermitidas = [...wallet.redesPermitidas, chainId];
+      }
       wallet.cambiarRed(chainId);
       return null;
     },
@@ -120,6 +175,13 @@ export function simularWallet({
           -32602,
           `Invalid transaction params: chainId must match the network client, got: ${chainId}, expected: ${wallet.chainId}`,
         );
+      }
+      const [activa] = cuentas();
+      if (
+        !wallet.redesPermitidas.includes(wallet.chainId) ||
+        activa?.toLowerCase() !== transaccion.from.toLowerCase()
+      ) {
+        throw errorWallet(4100, SIN_PERMISO);
       }
       enviada = transaccion;
       redEnviada = wallet.chainId;
