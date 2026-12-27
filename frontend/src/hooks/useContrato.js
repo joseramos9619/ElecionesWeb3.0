@@ -23,6 +23,50 @@ const cuentaActiva = async (provider) =>
 const redDesconocida = (e) =>
   e?.error?.code === 4902 || e?.error?.data?.originalError?.code === 4902;
 
+// La persona cerró la ventana de MetaMask o tiene otra sin responder: no se le abre una más
+const canceladaOPendiente = (e) => e?.code === "ACTION_REJECTED" || e?.error?.code === -32002;
+
+const PERMISO_CUENTA = { eth_accounts: {} };
+
+// Juntas, porque MetaMask da permiso a cada cuenta red por red (#26). Siempre abre ventana
+const pedirCuentaYRed = (provider) =>
+  provider.send("wallet_requestPermissions", [{
+    ...PERMISO_CUENTA,
+    "endowment:permitted-chains": {
+      caveats: [{ type: "restrictNetworkSwitching", value: [ethers.toQuantity(CHAIN_ID)] }],
+    },
+  }]);
+
+// Retira el permiso anterior: en un equipo compartido puede ser de otra persona (#24)
+async function pedirCuentaNueva(provider) {
+  try {
+    await provider.send("wallet_revokePermissions", [PERMISO_CUENTA]);
+  } catch (e) {
+    registrarError(e); // no todas las wallets lo admiten
+  }
+  try {
+    await pedirCuentaYRed(provider);
+  } catch (e) {
+    if (canceladaOPendiente(e)) throw e;
+    registrarError(e);
+    // MetaMask no tiene la red o la wallet no admite pedirla: se pide solo la cuenta.
+    // Si aún hay una, la retirada no surtió efecto y eth_requestAccounts no preguntaría
+    if (await cuentaActiva(provider)) await provider.send("wallet_requestPermissions", [PERMISO_CUENTA]);
+    else await provider.send("eth_requestAccounts", []);
+  }
+}
+
+// Al agregar una red, MetaMask deja la cuenta sin permiso en ella (#26).
+// Otras wallets no lo necesitan: si no admiten pedirlo, se sigue
+async function permitirRedAgregada(provider) {
+  try {
+    await pedirCuentaYRed(provider);
+  } catch (e) {
+    if (canceladaOPendiente(e)) throw e;
+    registrarError(e);
+  }
+}
+
 async function pedirCambioDeRed(provider) {
   const chainId = ethers.toQuantity(CHAIN_ID);
   const cambiar = () => provider.send("wallet_switchEthereumChain", [{ chainId }]);
@@ -32,6 +76,7 @@ async function pedirCambioDeRed(provider) {
     if (!redDesconocida(e) || !DATOS_RED) throw e;
     await provider.send("wallet_addEthereumChain", [{ chainId, ...DATOS_RED }]);
     await cambiar();
+    await permitirRedAgregada(provider);
   }
 }
 
@@ -45,7 +90,7 @@ function mensajeConexion(e) {
 
 function mensajeCambioDeRed(e) {
   // Cancelada o pendiente: se explica igual que al conectar
-  if (e?.code === "ACTION_REJECTED" || e?.error?.code === -32002) return mensajeConexion(e);
+  if (canceladaOPendiente(e)) return mensajeConexion(e);
   if (redDesconocida(e)) return `Tu MetaMask no tiene la red ${NOMBRE_RED}. Pide al administrador los datos para agregarla.`;
   return `No pudimos cambiar de red. Cambia a la red ${NOMBRE_RED} desde MetaMask y vuelve a intentarlo.`;
 }
@@ -208,7 +253,9 @@ export function useContrato() {
     };
     try {
       setPasoConexion("wallet");
-      await provider.send("eth_requestAccounts", []);
+      // «Cambiar de red» sigue con la cuenta que ya se eligió; «Conectar» vuelve a preguntarla
+      if (cambiarRed) await provider.send("eth_requestAccounts", []);
+      else await pedirCuentaNueva(provider);
       // La persona pudo cambiarla a mano: entonces no hace falta pedirlo
       if (cambiarRed && !(await enRedEsperada(provider))) {
         try {

@@ -1,85 +1,271 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import App from "../App";
-import { VOTANTE, simularWallet } from "../pruebas/wallet";
+import { VOTANTE, errorWallet, simularWallet } from "../pruebas/wallet";
 
 const HARDHAT = "0x7a69";
 const MAINNET = "0x1";
+const SEPOLIA = "0xaa36a7";
 const OTRA = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
+const PEDIR = "wallet_requestPermissions";
+const CAMBIAR = "Cambiar a la red Hardhat local";
+const OTRA_RED = "MetaMask está en otra red. Esta elección usa la red Hardhat local.";
+const CANCELADA = "Cancelaste la solicitud en MetaMask.";
+const PENDIENTE = "MetaMask tiene una solicitud pendiente. Abre la extensión y respóndela.";
 
 const pulsar = (nombre) => userEvent.click(screen.getByRole("button", { name: nombre }));
 const conectar = () => pulsar("Conectar con MetaMask");
 const papeleta = () => screen.findByText(/Emite tu voto/);
+// La cuenta completa aparece en el título del recorte de la cabecera
+const cuentaEnPantalla = (cuenta) => screen.queryByTitle(cuenta.toLowerCase());
+const pedidos = (wallet, metodo) => wallet.pedidos.filter((pedido) => pedido === metodo);
+const conCadenas = ({ method, params }) => method === PEDIR && "endowment:permitted-chains" in params[0];
 
 // Muestra la app, sin conectar todavía, a un votante autorizado
-function abrirApp(opciones) {
+function abrirApp({ App: Aplicacion = App, ...opciones } = {}) {
   const wallet = simularWallet({
     cuenta: VOTANTE,
     eleccion: { obtenerCandidatos: [[0, "Ana", 0]], votantesAutorizados: true },
     ...opciones,
   });
-  render(<App />);
+  const vista = render(<Aplicacion />);
+  return Object.assign(wallet, { cerrarPagina: vista.unmount });
+}
+
+// Ejecuta `antes` con cada solicitud a la wallet: puede anotarla, emitir eventos o rechazarla
+function interceptar(antes) {
+  const pedir = window.ethereum.request;
+  window.ethereum.request = async (solicitud) => {
+    antes(solicitud);
+    return pedir(solicitud);
+  };
+}
+
+// Como una wallet que no sabe de permisos por red
+const sinPermisosPorRed = (codigo) =>
+  interceptar((solicitud) => {
+    if (conCadenas(solicitud)) throw errorWallet(codigo);
+  });
+
+// Recorre la papeleta hasta que el envío llega a la wallet
+async function votar(wallet) {
+  await papeleta();
+  await pulsar(/Ana/);
+  await pulsar("Confirmar voto");
+  await pulsar("Firmar y emitir");
+  await vi.waitFor(() => expect(wallet.enviadas).toHaveLength(1));
+}
+
+// MetaMask está en otra red y no tiene la de la elección
+async function conectarSinLaRed() {
+  const wallet = abrirApp({ chainId: MAINNET });
+  wallet.redes = [MAINNET];
+  await conectar();
+  await screen.findByRole("alert");
   return wallet;
 }
 
-describe("permiso de otra cuenta (#24)", () => {
+beforeEach(() => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+describe("cuenta al conectar (#24)", () => {
   // La web conserva el permiso de una cuenta y en MetaMask está elegida otra
-  async function conectarConOtraSeleccionada() {
+  function abrirConOtraSeleccionada() {
     const wallet = abrirApp();
     wallet.redesPermitidas = [HARDHAT];
     wallet.seleccionada = OTRA;
-
-    await conectar();
-    await papeleta();
-  }
-
-  // La cuenta completa aparece en el título del recorte de la cabecera
-  const cuentaEnPantalla = (cuenta) => screen.queryByTitle(cuenta.toLowerCase());
-
-  test("«Conectar» llega a la papeleta", async () => {
-    await conectarConOtraSeleccionada();
-
-    expect(screen.getByRole("button", { name: /Ana/ })).toBeEnabled();
-  });
-
-  // Error conocido (#24): hoy entra la cuenta que ya tenía permiso
-  test.fails("«Conectar» entra con la cuenta seleccionada en MetaMask (#24)", async () => {
-    await conectarConOtraSeleccionada();
-
-    expect(cuentaEnPantalla(OTRA)).toBeInTheDocument();
-  });
-});
-
-describe("permiso en una red recién agregada (#26)", () => {
-  // MetaMask no tiene la red de la elección: se agrega desde la app y se vota
-  async function agregarRedYVotar() {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const wallet = abrirApp({ chainId: MAINNET });
-    wallet.redes = [MAINNET];
-
-    await conectar();
-    await screen.findByRole("alert");
-    await pulsar("Cambiar a la red Hardhat local");
-    await papeleta();
-    await pulsar(/Ana/);
-    await pulsar("Confirmar voto");
-    await pulsar("Firmar y emitir");
-    await vi.waitFor(() => expect(wallet.pedidos).toContain("eth_sendTransaction"));
     return wallet;
   }
 
-  test("tras agregar la red, el voto llega a pedirse a la wallet", async () => {
-    const wallet = await agregarRedYVotar();
+  test("«Conectar» entra con la cuenta seleccionada en MetaMask", async () => {
+    abrirConOtraSeleccionada();
+
+    await conectar();
+    await papeleta();
+
+    expect(screen.getByRole("button", { name: /Ana/ })).toBeEnabled();
+    expect(cuentaEnPantalla(OTRA)).toBeInTheDocument();
+  });
+
+  test("tras recargar, quien conecta después entra con su cuenta", async () => {
+    const wallet = abrirApp();
+    await conectar();
+    await papeleta();
+    expect(cuentaEnPantalla(VOTANTE)).toBeInTheDocument();
+
+    wallet.cerrarPagina();
+    wallet.seleccionada = OTRA;
+    render(<App />);
+    await conectar();
+    await papeleta();
+
+    expect(cuentaEnPantalla(OTRA)).toBeInTheDocument();
+  });
+
+  test("si no se puede retirar el permiso, igualmente pregunta", async () => {
+    const wallet = abrirConOtraSeleccionada();
+    wallet.fallos.wallet_revokePermissions = errorWallet(-32601);
+
+    await conectar();
+    await papeleta();
+
+    expect(pedidos(wallet, PEDIR)).toHaveLength(1);
+  });
+
+  // La retirada responde bien pero no quita nada, y además falla la solicitud con la red
+  test("si la retirada no surte efecto, no entra sin preguntar por la cuenta", async () => {
+    const wallet = abrirApp({ chainId: MAINNET });
+    wallet.redes = [MAINNET];
+    wallet.redesPermitidas = [MAINNET];
+    wallet.respuestas.wallet_revokePermissions = null;
+    const solicitudes = [];
+    interceptar((solicitud) => solicitudes.push(solicitud));
+
+    await conectar();
+    await screen.findByRole("alert");
+
+    const permisos = solicitudes.filter(({ method }) => method === PEDIR);
+    expect(permisos).toHaveLength(2);
+    expect(permisos[1].params).toEqual([{ eth_accounts: {} }]);
+    expect(wallet.pedidos).not.toContain("eth_requestAccounts");
+  });
+
+  test.each([
+    { caso: "se cancela", codigo: 4001, mensaje: CANCELADA },
+    { caso: "hay una solicitud pendiente", codigo: -32002, mensaje: PENDIENTE },
+  ])("si $caso, queda sin permiso y no abre otra ventana", async ({ codigo, mensaje }) => {
+    const wallet = abrirConOtraSeleccionada();
+    wallet.fallos[PEDIR] = errorWallet(codigo);
+
+    await conectar();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(mensaje);
+    expect(wallet.redesPermitidas).toEqual([]);
+    expect(pedidos(wallet, PEDIR)).toHaveLength(1);
+    expect(wallet.pedidos).not.toContain("eth_requestAccounts");
+
+    wallet.fallos = {};
+    await pulsar("Reintentar");
+    await papeleta();
+    expect(cuentaEnPantalla(OTRA)).toBeInTheDocument();
+  });
+
+  // Retirar el permiso puede cambiar la red que ve la web
+  const alRetirarCambiaLaRed = (wallet) =>
+    interceptar(({ method }) => method === "wallet_revokePermissions" && wallet.cambiarRed(MAINNET));
+
+  test("los cambios de red de la propia conexión no la interrumpen ni dejan avisos", async () => {
+    const wallet = abrirApp();
+    alRetirarCambiaLaRed(wallet);
+    // Y concederlo la devuelve
+    interceptar(({ method }) => method === PEDIR && wallet.cambiarRed(HARDHAT));
+
+    await conectar();
+    await papeleta();
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  test("si cancela y la red quedó cambiada, lo explica y el botón de cambiar termina bien", async () => {
+    const wallet = abrirApp();
+    alRetirarCambiaLaRed(wallet);
+    wallet.fallos[PEDIR] = errorWallet(4001);
+
+    await conectar();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(CANCELADA);
+    wallet.fallos = {};
+    await pulsar(CAMBIAR);
+    await votar(wallet);
+  });
+});
+
+describe("permiso por red (#26)", () => {
+  test("«Conectar» sin la red en MetaMask pide solo la cuenta y ofrece cambiar", async () => {
+    const wallet = await conectarSinLaRed();
+
+    expect(screen.getByRole("alert")).toHaveTextContent(OTRA_RED);
+    expect(screen.getByRole("button", { name: CAMBIAR })).toBeEnabled();
+    expect(pedidos(wallet, "eth_requestAccounts")).toHaveLength(1);
+    expect(wallet.pedidos).not.toContain("wallet_switchEthereumChain");
+    expect(wallet.agregadas).toEqual([]);
+  });
+
+  test("tras agregar la red desde la app, el voto se envía", async () => {
+    const wallet = await conectarSinLaRed();
+
+    await pulsar(CAMBIAR);
+    await votar(wallet);
 
     expect(wallet.agregadas).toHaveLength(1);
     expect(wallet.chainId).toBe(HARDHAT);
   });
 
-  // Error conocido (#26): la cuenta queda sin permiso en la red agregada y MetaMask rechaza el envío
-  test.fails("tras agregar la red, el voto se envía (#26)", async () => {
-    const wallet = await agregarRedYVotar();
+  test("si MetaMask ya conocía la red, tras cambiar a ella el voto se envía", async () => {
+    const wallet = abrirApp({ chainId: MAINNET });
+    await conectar();
+    await screen.findByRole("alert");
 
-    await vi.waitFor(() => expect(wallet.enviadas).toHaveLength(1));
+    await pulsar(CAMBIAR);
+
+    await votar(wallet);
+    expect(wallet.agregadas).toEqual([]);
+  });
+
+  test("con Sepolia ya activa, entra y el voto se envía", async () => {
+    vi.stubEnv("VITE_CHAIN_ID", "11155111");
+    vi.resetModules();
+    onTestFinished(() => {
+      vi.resetModules();
+    });
+    const { default: AppSepolia } = await import("../App");
+    const wallet = abrirApp({ App: AppSepolia, chainId: SEPOLIA });
+
+    await conectar();
+
+    await votar(wallet);
+    expect(wallet.chainId).toBe(SEPOLIA);
+  });
+
+  test.each([
+    { caso: "se cancela", codigo: 4001, mensaje: CANCELADA },
+    { caso: "queda pendiente", codigo: -32002, mensaje: PENDIENTE },
+  ])("si el permiso tras agregar la red $caso, lo explica y después se puede votar", async ({ codigo, mensaje }) => {
+    const wallet = await conectarSinLaRed();
+    wallet.fallos[PEDIR] = errorWallet(codigo);
+
+    await pulsar(CAMBIAR);
+
+    await vi.waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(mensaje));
+    expect(screen.queryByText(/Emite tu voto/)).not.toBeInTheDocument();
+
+    wallet.fallos = {};
+    await pulsar("Reintentar");
+    await votar(wallet);
+  });
+
+  test.each([-32601, -32602])(
+    "una wallet que no admite pedir redes (%s) conecta pidiendo solo la cuenta",
+    async (codigo) => {
+      const wallet = abrirApp();
+      sinPermisosPorRed(codigo);
+
+      await conectar();
+
+      await votar(wallet);
+      expect(pedidos(wallet, "eth_requestAccounts")).toHaveLength(1);
+    },
+  );
+
+  test("una wallet que no admite pedir redes no se bloquea al agregar la red", async () => {
+    const wallet = await conectarSinLaRed();
+    sinPermisosPorRed(-32601);
+
+    await pulsar(CAMBIAR);
+
+    expect(await papeleta()).toBeInTheDocument();
+    expect(wallet.agregadas).toHaveLength(1);
   });
 });
