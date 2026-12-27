@@ -35,6 +35,7 @@ export const errorWallet = (code, message = "fallo simulado") =>
  * La cuenta activa es `cuenta`; con `null` no hay ninguna, como con la wallet bloqueada.
  * `cambiarCuenta` la cambia y emite `accountsChanged` con la lista de cuentas.
  * `emitir` envía un evento a la app sin cambiar la red ni la cuenta.
+ * `estadoRecibo` es el resultado con el que se mina: con "0x0" la transacción se revierte.
  * Como MetaMask, al recibir un envío con un `chainId` distinto del de la red activa lo
  * rechaza sin enviarlo.
  */
@@ -51,6 +52,7 @@ export function simularWallet({
     agregadas: [],
     cuenta,
     chainId,
+    estadoRecibo: "0x1",
     redes: [...new Set([HARDHAT, chainId])],
     emitir: (evento, dato) => oyentes.emit(evento, dato),
     cambiarRed(nueva) {
@@ -142,7 +144,7 @@ export function simularWallet({
       ...datosMinados(),
       transactionHash: HASH,
       contractAddress: null,
-      status: "0x1",
+      status: wallet.estadoRecibo,
       logs: [],
       logsBloom: "0x" + "00".repeat(256),
       gasUsed: "0x1",

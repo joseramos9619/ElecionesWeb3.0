@@ -302,7 +302,7 @@ describe("cambiar de red desde la app", () => {
 });
 
 const INTERRUMPIDA =
-  "Cambiaste de red o de cuenta con una operación en curso. Puede haberse guardado: compruébalo en la actividad de MetaMask antes de repetirla.";
+  "La red o la cuenta cambió con una operación en curso. Puede haberse guardado: quien la envió debe comprobarlo en la actividad de MetaMask antes de repetirla.";
 const RED_CAMBIO = "La red de MetaMask cambió mientras conectábamos. Vuelve a conectar.";
 const cambiarRed = (wallet, chainId) => act(() => wallet.cambiarRed(chainId));
 const avisos = () => screen.queryAllByRole("alert").map((aviso) => aviso.textContent);
@@ -551,12 +551,12 @@ describe("cambio de red con la sesión abierta", () => {
     await recibo.soltar();
 
     expect(screen.getByRole("button", { name: "Procesando en blockchain..." })).toBeDisabled();
-    // La operación nueva ya sustituyó al aviso de la anterior
-    expect(screen.queryByText(INTERRUMPIDA, { exact: false })).not.toBeInTheDocument();
+    // La operación nueva aún no está confirmada: el aviso de la anterior sigue
+    expect(screen.getByText(INTERRUMPIDA, { exact: false })).toBeInTheDocument();
   });
 
   test.each(RESPUESTAS_TARDIAS)(
-    "una recarga con respuestas tardías $caso no pisa la sesión nueva",
+    "una recarga con respuestas tardías $caso no pisa la sesión nueva ni avisa de una operación confirmada",
     async ({ sinDestruir }) => {
       prepararTardias(sinDestruir);
       const wallet = await entrar();
@@ -576,7 +576,7 @@ describe("cambio de red con la sesión abierta", () => {
 
       expect(screen.getByText("Ana")).toBeInTheDocument();
       expect(screen.queryByText("Fantasma")).not.toBeInTheDocument();
-      expect(screen.getByText(INTERRUMPIDA, { exact: false })).toBeInTheDocument();
+      expect(screen.queryByText(INTERRUMPIDA, { exact: false })).not.toBeInTheDocument();
     },
   );
 
@@ -1000,6 +1000,270 @@ describe("cambio de cuenta", () => {
     expect(escrito).not.toContain(VOTANTE.slice(2).toLowerCase());
     expect(escrito).not.toContain(OTRA.slice(2).toLowerCase());
   });
+});
+
+const SIN_CONFIRMAR = /No pudimos confirmar la operación/;
+const avisoALaVista = () => screen.queryByText(INTERRUMPIDA, { exact: false });
+const sinOcupar = () =>
+  vi.waitFor(() => expect(screen.queryByText("...")).not.toBeInTheDocument());
+
+async function agregar(nombre) {
+  await userEvent.clear(screen.getByPlaceholderText("Nombre del candidato"));
+  await userEvent.type(screen.getByPlaceholderText("Nombre del candidato"), nombre);
+  await pulsar("Agregar");
+}
+
+async function volverAEntrar(wallet, cuenta) {
+  wallet.cuenta = cuenta;
+  await pulsar(/Conectar con MetaMask|Reintentar/);
+  await screen.findByText(/Emite tu voto|Panel Administrativo|Resultados en vivo/);
+}
+
+// La sesión se cierra con el envío sin confirmar; `salida` es la cuenta a la que se pasa
+async function interrumpir(wallet, operar, salida = null) {
+  const recibo = retener(wallet, "eth_getTransactionReceipt");
+  const antes = pedidos(wallet, "eth_getTransactionReceipt").length;
+  await operar();
+  await recibo.recibida(antes + 1);
+  await cambiarCuenta(wallet, salida);
+  await recibo.soltar();
+}
+
+const salirDeLaRed = (wallet) => cambiarRed(wallet, SEPOLIA);
+
+const revertidaAlEstimar = () =>
+  Object.assign(errorWallet(3, "execution reverted"), {
+    data: "0x08c379a0" + ethers.AbiCoder.defaultAbiCoder().encode(["string"], ["Urnas cerradas"]).slice(2),
+  });
+
+describe("operaciones por comprobar", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  test("si ethers detecta la otra red antes que el evento, el aviso no se pierde", async () => {
+    const wallet = await entrar({ cuenta: ADMIN });
+    const consulta = retener(wallet, "eth_getTransactionByHash");
+    await agregar("Beto");
+    await consulta.recibida();
+
+    wallet.chainId = SEPOLIA; // todavía sin chainChanged
+    await consulta.soltar();
+    expect(await screen.findByText(SIN_CONFIRMAR, {}, { timeout: 10000 })).toBeInTheDocument();
+    await act(() => wallet.emitir("chainChanged", SEPOLIA));
+
+    expect(avisos()).toEqual([INTERRUMPIDA, avisoOtraRed("Hardhat local")]);
+  }, 15000);
+
+  test.each([
+    { caso: "se cambia de cuenta", cambio: (w) => cambiarCuenta(w, null) },
+    { caso: "se cambia de red", cambio: salirDeLaRed },
+    {
+      caso: "al enviar otra ya estaba en otra red",
+      cambio: async (w) => {
+        w.chainId = SEPOLIA;
+        await agregar("Caro");
+        await screen.findByRole("button", { name: CAMBIAR });
+      },
+    },
+  ])("si falla la confirmación y después $caso, avisa", async ({ cambio }) => {
+    const wallet = await entrar({ cuenta: ADMIN });
+    wallet.fallos.eth_getTransactionReceipt = errorWallet(-32603);
+    await agregar("Beto");
+    await screen.findByText(SIN_CONFIRMAR);
+    expect(avisoALaVista()).not.toBeInTheDocument();
+
+    await cambio(wallet);
+
+    expect(avisos()).toContain(INTERRUMPIDA);
+  });
+
+  test("cancelar la siguiente no quita la duda sobre la que no se pudo confirmar", async () => {
+    const wallet = await entrar({ cuenta: ADMIN });
+    wallet.fallos.eth_getTransactionReceipt = errorWallet(-32603);
+    await agregar("Beto");
+    await screen.findByText(SIN_CONFIRMAR);
+    wallet.fallos = { eth_sendTransaction: errorWallet(4001) };
+    await agregar("Caro");
+    await screen.findByText(/Cancelaste/);
+
+    await salirDeLaRed(wallet);
+
+    expect(avisos()).toContain(INTERRUMPIDA);
+  });
+
+  test("si la siguiente se confirma, la que no se pudo confirmar deja de avisar", async () => {
+    const wallet = await entrar({ cuenta: ADMIN });
+    wallet.fallos.eth_getTransactionReceipt = errorWallet(-32603);
+    await agregar("Beto");
+    await screen.findByText(SIN_CONFIRMAR);
+    wallet.fallos = {};
+    // ethers reutiliza durante 250 ms la respuesta de una petición idéntica
+    await act(() => new Promise((resolver) => setTimeout(resolver, 300)));
+    await agregar("Caro");
+    await screen.findByText(/Candidato "Caro" registrado/);
+    await sinOcupar();
+
+    await salirDeLaRed(wallet);
+
+    expect(avisos()).toEqual([avisoOtraRed("Hardhat local")]);
+  });
+
+  test.each([
+    {
+      caso: "se cancela en MetaMask",
+      preparar: (w) => (w.fallos.eth_sendTransaction = errorWallet(4001)),
+      mensaje: /Cancelaste/,
+    },
+    {
+      caso: "el contrato la rechaza al estimar",
+      preparar: (w) => (w.fallos.eth_estimateGas = revertidaAlEstimar()),
+      mensaje: /Urnas cerradas ✕/,
+    },
+    {
+      caso: "el nodo la rechaza con el motivo en el mensaje",
+      preparar: (w) =>
+        (w.fallos.eth_sendTransaction = errorWallet(-32603, "reverted with reason string 'Urnas cerradas'")),
+      mensaje: /Urnas cerradas ✕/,
+    },
+    {
+      caso: "se mina revertida",
+      preparar: (w) => (w.estadoRecibo = "0x0"),
+      mensaje: /El contrato rechazó este envío/,
+    },
+    {
+      caso: "MetaMask la rechaza por el chainId",
+      preparar: (w) =>
+        (w.fallos.eth_sendTransaction = errorWallet(-32602, "chainId must match the network client")),
+      mensaje: /MetaMask no envió la operación/,
+    },
+  ])("si $caso, al cambiar de red no avisa", async ({ preparar, mensaje }) => {
+    const wallet = await entrar({ cuenta: ADMIN });
+    preparar(wallet);
+    await agregar("Beto");
+    expect(await screen.findByRole("button", { name: "Agregar" })).toBeInTheDocument();
+    await vi.waitFor(() => expect(document.querySelector(".alerta-error")).toHaveTextContent(mensaje));
+
+    await salirDeLaRed(wallet);
+
+    expect(avisos()).toEqual([avisoOtraRed("Hardhat local")]);
+  });
+
+  test("una operación que se cancela no borra el aviso de la anterior", async () => {
+    const wallet = await entrar({ cuenta: ADMIN });
+    await interrumpir(wallet, () => agregar("Beto"));
+    await volverAEntrar(wallet, ADMIN);
+    wallet.fallos.eth_sendTransaction = errorWallet(4001);
+    await agregar("Caro");
+
+    // Cerrar el mensaje que lo tapa no lo borra
+    await userEvent.click(await screen.findByText(/Cancelaste/));
+    expect(avisoALaVista()).toBeInTheDocument();
+
+    await userEvent.click(avisoALaVista());
+    expect(avisoALaVista()).not.toBeInTheDocument();
+  });
+
+  test("se retira cuando se confirma otra operación de la misma cuenta", async () => {
+    const wallet = await entrar({ cuenta: ADMIN });
+    await interrumpir(wallet, () => agregar("Beto"));
+    await volverAEntrar(wallet, ADMIN);
+
+    await agregar("Caro");
+
+    expect(await screen.findByText(/Candidato "Caro" registrado/)).toBeInTheDocument();
+    await sinOcupar();
+    await salirDeLaRed(wallet);
+    expect(avisos()).toEqual([avisoOtraRed("Hardhat local")]);
+  });
+
+  test("el administrador lo conserva aunque conste su voto", async () => {
+    const wallet = await entrar({ cuenta: ADMIN });
+    await interrumpir(wallet, () => agregar("Beto"));
+    wallet.eleccion.yaVoto = true;
+
+    await volverAEntrar(wallet, ADMIN);
+
+    expect(avisoALaVista()).toBeInTheDocument();
+  });
+
+  test("quien llega después no lo ve como propio y en la conexión no sale ninguna wallet", async () => {
+    const wallet = await entrar();
+    await interrumpir(wallet, votar, OTRA);
+
+    expect(avisos()).toEqual([INTERRUMPIDA]);
+    expect(document.body.innerHTML.toLowerCase()).not.toContain(VOTANTE.slice(2, 10).toLowerCase());
+
+    await volverAEntrar(wallet, OTRA);
+    await papeleta();
+    expect(avisos()).toEqual([]);
+  });
+
+  test("guarda a la vez las de dos cuentas", async () => {
+    const wallet = await entrar();
+    await interrumpir(wallet, votar, OTRA);
+    await volverAEntrar(wallet, OTRA);
+    await interrumpir(wallet, votar);
+
+    await volverAEntrar(wallet, VOTANTE);
+    expect(avisoALaVista()).toBeInTheDocument();
+    await userEvent.click(avisoALaVista());
+    expect(avisoALaVista()).not.toBeInTheDocument();
+
+    // La de la otra cuenta sigue pendiente
+    await cambiarCuenta(wallet, OTRA);
+    expect(avisos()).toContain(INTERRUMPIDA);
+    await volverAEntrar(wallet, OTRA);
+    expect(avisoALaVista()).toBeInTheDocument();
+  });
+});
+
+test("si la cuenta cambia tras responder eth_accounts, no entra con la anterior", async () => {
+  const wallet = abrirApp();
+  const lectura = retener(wallet, "eth_call");
+  await conectar();
+  await lectura.recibida(5);
+  // La respuesta se calcula con la cuenta anterior y se entrega después del cambio
+  const pedir = window.ethereum.request;
+  let entregar;
+  window.ethereum.request = async (solicitud) => {
+    const respuesta = await pedir(solicitud);
+    if (solicitud.method === "eth_accounts") await new Promise((resolver) => (entregar = resolver));
+    return respuesta;
+  };
+  await lectura.soltar();
+  await vi.waitFor(() => expect(entregar).toBeDefined());
+
+  await cambiarCuenta(wallet, OTRA);
+  await act(async () => entregar());
+  await reposar();
+
+  expect(avisos()).toEqual([CUENTA_CAMBIO]);
+  expect(screen.queryByText(/Emite tu voto/)).not.toBeInTheDocument();
+});
+
+test("si MetaMask se inyecta después de montar, escucha sus eventos una sola vez", async () => {
+  delete window.ethereum;
+  const { unmount } = render(<App />, { wrapper: StrictMode });
+  const wallet = simularWallet({ cuenta: VOTANTE, eleccion: { votantesAutorizados: true } });
+  const alta = vi.spyOn(window.ethereum, "on");
+  const baja = vi.spyOn(window.ethereum, "removeListener");
+  const propios = (espia) =>
+    espia.mock.calls.filter(([evento]) => ["chainChanged", "accountsChanged"].includes(evento));
+
+  await conectar();
+  await papeleta();
+  await cambiarCuenta(wallet, OTRA);
+  expect(avisos()).toEqual([CUENTA_SALIO]);
+  await pulsar("Reintentar");
+  await papeleta();
+  await salirDeLaRed(wallet);
+  expect(avisos()).toEqual([avisoOtraRed("Hardhat local")]);
+
+  // ethers registra los suyos aparte: solo cuentan los dos de la app
+  expect(propios(alta).map(([evento]) => evento)).toEqual(["chainChanged", "accountsChanged"]);
+  unmount();
+  expect(propios(baja)).toEqual(propios(alta));
 });
 
 test.each(["chainChanged", "accountsChanged"])(

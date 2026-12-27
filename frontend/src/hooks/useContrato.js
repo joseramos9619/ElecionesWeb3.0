@@ -8,7 +8,8 @@ const MENSAJE_SIN_COMPROBAR = "No pudimos comprobar MetaMask y no se envió nada
 const MENSAJE_RED_CAMBIO = "La red de MetaMask cambió mientras conectábamos. Vuelve a conectar.";
 const MENSAJE_CUENTA_CAMBIO = "La cuenta de MetaMask cambió mientras conectábamos. Vuelve a conectar.";
 const MENSAJE_CUENTA_SALIO = "Cerramos tu sesión porque la cuenta de MetaMask cambió o se desconectó. Vuelve a conectar.";
-const MENSAJE_OPERACION_INTERRUMPIDA = "Cambiaste de red o de cuenta con una operación en curso. Puede haberse guardado: compruébalo en la actividad de MetaMask antes de repetirla.";
+// Sirve también para quien no la envió: no da por hecho quién lo lee ni muestra la wallet
+const MENSAJE_POR_COMPROBAR = "La red o la cuenta cambió con una operación en curso. Puede haberse guardado: quien la envió debe comprobarlo en la actividad de MetaMask antes de repetirla.";
 const SIN_DATOS = { adminAddr: null, candidatos: [], urnasCerradas: false, estaAutorizado: false, yaVoto: false };
 
 const enRedEsperada = async (provider) =>
@@ -49,16 +50,29 @@ function mensajeCambioDeRed(e) {
   return `No pudimos cambiar de red. Cambia a la red ${NOMBRE_RED} desde MetaMask y vuelve a intentarlo.`;
 }
 
+// MetaMask rechaza antes de firmar un envío cuyo chainId no es el de su red
+const rechazadaPorChainId = (e) =>
+  e?.error?.code === -32602 && !!e.error.message?.includes("chainId must match");
+
+const motivoEnTexto = (e) => e?.message?.match(/reverted with reason string '(.+?)'/)?.[1];
+
+// Solo en estos casos consta que la operación no queda pendiente ni se guardó.
+// Ante cualquier otro fallo puede haberse enviado
+const falloDefinitivo = (e) =>
+  e?.code === "ACTION_REJECTED" ||
+  rechazadaPorChainId(e) ||
+  !!motivoEnTexto(e) ||
+  (e?.code === "CALL_EXCEPTION" && (!!e.receipt || e.action === "estimateGas"));
+
 function mensajeTransaccion(e) {
   if (e?.code === "ACTION_REJECTED") return MENSAJE_CANCELADA;
-  // MetaMask rechaza antes de firmar un envío cuyo chainId no es el de su red
-  if (e?.error?.code === -32602 && e.error.message?.includes("chainId must match")) {
+  if (rechazadaPorChainId(e)) {
     return `MetaMask no envió la operación porque no está en la red ${NOMBRE_RED}. Cambia a esa red y vuelve a intentarlo.`;
   }
   // Solo se muestra el motivo de un require: ethers usa `reason` también en otros errores
   if (e?.revert?.name === "Error") return e.revert.args[0];
-  const motivo = e?.message?.match(/reverted with reason string '(.+?)'/);
-  if (motivo) return motivo[1];
+  const motivo = motivoEnTexto(e);
+  if (motivo) return motivo;
   if (e?.code === "CALL_EXCEPTION" && e.receipt) return "El contrato rechazó este envío. Recarga la página y comprueba el estado antes de repetirlo.";
   return "No pudimos confirmar la operación. Comprueba en la actividad de MetaMask si sigue pendiente y recarga la página antes de repetirla.";
 }
@@ -102,12 +116,18 @@ export function useContrato() {
   const [txExitosa, setTxExitosa] = useState(null);
   const [pasoConexion, setPasoConexion] = useState(null); // null | "wallet" | "contrato"
   const [otraRed, setOtraRed] = useState(false);
-  const [avisoOperacion, setAvisoOperacion] = useState(null);
+  // Cuentas con una operación que puede haberse guardado sin que la app lo sepa.
+  // Solo en memoria: al recargar la página se pierde
+  const [porComprobar, setPorComprobar] = useState([]);
   // Refs: el listener de la wallet necesita el valor actual, sin esperar a otro renderizado
-  const sesion = useRef(null); // { provider, cuenta, enCurso } mientras hay una sesión abierta
-  const cuentaInterrumpida = useRef(null); // la que envió la operación del aviso
+  const sesion = useRef(null); // { provider, cuenta, enCurso, sinConfirmar } mientras hay sesión
+  const cuentaAvisada = useRef(null); // la última que se sabe activa mientras se conecta
+  const dejarDeEscuchar = useRef(null); // mientras se escuchan los eventos de la wallet
   const haIntentado = useRef(false);
   const salidasDeRed = useRef(0); // veces que la wallet pasó a otra red
+
+  const retirarAviso = (deCuenta) =>
+    setPorComprobar((cuentas) => cuentas.filter((otra) => otra !== deCuenta));
 
   // Lo que quede pendiente de la sesión cerrada ya no debe tocar la pantalla
   const cerrarSesion = useCallback((motivo = null) => {
@@ -115,17 +135,51 @@ export function useContrato() {
     if (!abierta) return;
     sesion.current = null;
     abierta.provider.destroy(); // también impide un envío que aún no llegó a MetaMask
-    if (abierta.enCurso) {
-      cuentaInterrumpida.current = abierta.cuenta;
-      setAvisoOperacion(MENSAJE_OPERACION_INTERRUMPIDA);
-    }
+    const dudosa = abierta.enCurso || abierta.sinConfirmar;
+    if (dudosa) setPorComprobar((cuentas) => [...cuentas, abierta.cuenta]);
     setContrato(null);
     setCuenta(null);
     setDatos(SIN_DATOS);
     setCargando(false);
     setTxExitosa(null);
-    setError(abierta.enCurso ? null : motivo); // con el aviso de operación ya queda explicado
+    setError(dudosa ? null : motivo); // con el aviso de operación ya queda explicado
   }, []);
+
+  // MetaMask puede inyectarse después de montar: se intenta al montar y al conectar
+  const escucharWallet = useCallback(() => {
+    const wallet = window.ethereum;
+    if (!wallet || dejarDeEscuchar.current) return;
+
+    const alCambiarRed = (chainId) => {
+      const fuera = Number(chainId) !== CHAIN_ID;
+      if (fuera) salidasDeRed.current++;
+      // Sin haber intentado conectar no hay nada que avisar; en sesión solo importa salir de la red
+      if (!haIntentado.current || (sesion.current && !fuera)) return;
+      cerrarSesion();
+      setOtraRed(fuera);
+      setError(null); // el mensaje anterior puede haber dejado de ser cierto
+    };
+    // MetaMask también avisa al conceder el primer permiso: sin sesión solo se anota la cuenta,
+    // y la conexión la compara antes de entrar
+    const alCambiarCuenta = ([activa]) => {
+      cuentaAvisada.current = activa?.toLowerCase();
+      if (!sesion.current || cuentaAvisada.current === sesion.current.cuenta) return;
+      cerrarSesion(MENSAJE_CUENTA_SALIO);
+    };
+
+    wallet.on("chainChanged", alCambiarRed);
+    wallet.on("accountsChanged", alCambiarCuenta);
+    dejarDeEscuchar.current = () => {
+      wallet.removeListener("chainChanged", alCambiarRed);
+      wallet.removeListener("accountsChanged", alCambiarCuenta);
+      dejarDeEscuchar.current = null;
+    };
+  }, [cerrarSesion]);
+
+  useEffect(() => {
+    escucharWallet();
+    return () => dejarDeEscuchar.current?.();
+  }, [escucharWallet]);
 
   const conectar = async (cambiarRed) => {
     setError(null);
@@ -141,6 +195,7 @@ export function useContrato() {
       setError("Falta configurar la elección. Avisa al administrador (VITE_CHAIN_ID vacía o no válida).");
       return;
     }
+    escucharWallet();
     haIntentado.current = true;
     const provider = new ethers.BrowserProvider(window.ethereum, CHAIN_ID);
     let salidasAlLeer = null; // sin valor hasta que empieza a importar la red
@@ -172,6 +227,7 @@ export function useContrato() {
       if (!redCorrecta) return;
       const signer = await provider.getSigner();
       const cuentaActual = (await signer.getAddress()).toLowerCase();
+      cuentaAvisada.current = cuentaActual;
 
       setPasoConexion("contrato");
       const instance = new ethers.Contract(ethers.getAddress(CONTRATO_ADDRESS), CONTRATO_ABI, signer);
@@ -182,15 +238,15 @@ export function useContrato() {
         await descartarConexion();
         return;
       }
-      if (activa !== cuentaActual) {
+      // El aviso de otra cuenta puede llegar después de la respuesta de eth_accounts
+      if (activa !== cuentaActual || cuentaAvisada.current !== cuentaActual) {
         setError(MENSAJE_CUENTA_CAMBIO);
         return;
       }
-      sesion.current = { provider, cuenta: cuentaActual, enCurso: false };
-      // Si el voto de quien envió la operación ya consta, no queda nada que comprobar.
+      sesion.current = { provider, cuenta: cuentaActual, enCurso: false, sinConfirmar: false };
+      // Si el voto de esta cuenta ya consta, no queda nada que comprobar.
       // El admin puede tener otra operación pendiente
-      const mismaCuenta = cuentaActual === cuentaInterrumpida.current;
-      if (mismaCuenta && leidos.yaVoto && cuentaActual !== leidos.adminAddr) setAvisoOperacion(null);
+      if (leidos.yaVoto && cuentaActual !== leidos.adminAddr) retirarAviso(cuentaActual);
       setDatos(leidos);
       setContrato(instance);
       setCuenta(cuentaActual);
@@ -203,36 +259,6 @@ export function useContrato() {
       setPasoConexion(null);
     }
   };
-
-  // Detectar cambio de red en MetaMask
-  useEffect(() => {
-    const wallet = window.ethereum;
-    if (!wallet) return;
-    const alCambiarRed = (chainId) => {
-      const fuera = Number(chainId) !== CHAIN_ID;
-      if (fuera) salidasDeRed.current++;
-      // Sin haber intentado conectar no hay nada que avisar; en sesión solo importa salir de la red
-      if (!haIntentado.current || (sesion.current && !fuera)) return;
-      cerrarSesion();
-      setOtraRed(fuera);
-      setError(null); // el mensaje anterior puede haber dejado de ser cierto
-    };
-    wallet.on("chainChanged", alCambiarRed);
-    return () => wallet.removeListener("chainChanged", alCambiarRed);
-  }, [cerrarSesion]);
-
-  // Detectar cambio de cuenta en MetaMask. MetaMask también avisa al conceder el primer permiso:
-  // sin sesión no se hace nada, y la conexión comprueba la cuenta activa antes de entrar
-  useEffect(() => {
-    const wallet = window.ethereum;
-    if (!wallet) return;
-    const alCambiarCuenta = ([activa]) => {
-      if (!sesion.current || activa?.toLowerCase() === sesion.current.cuenta) return;
-      cerrarSesion(MENSAJE_CUENTA_SALIO);
-    };
-    wallet.on("accountsChanged", alCambiarCuenta);
-    return () => wallet.removeListener("accountsChanged", alCambiarCuenta);
-  }, [cerrarSesion]);
 
   // Toda escritura pasa por aquí: así ninguna sale sin comprobar la red y la cuenta, ni sin chainId
   async function ejecutarTx(metodo, args, mensajeExito) {
@@ -261,10 +287,13 @@ export function useContrato() {
       }
       // Solo desde aquí hay algo que pueda guardarse
       estaSesion.enCurso = true;
-      setAvisoOperacion(null);
       const tx = await contrato[metodo](...args, { chainId: CHAIN_ID });
       await tx.wait();
       if (terminada()) return;
+      // Los nonces van en orden: si esta se confirmó, las que la cuenta ya había firmado se resolvieron
+      estaSesion.enCurso = false;
+      estaSesion.sinConfirmar = false;
+      retirarAviso(estaSesion.cuenta);
       setTxExitosa(mensajeExito);
       try {
         const leidos = await leerEstado(contrato, cuenta);
@@ -275,6 +304,7 @@ export function useContrato() {
       }
     } catch (e) {
       registrarError(e);
+      if (estaSesion.enCurso && !falloDefinitivo(e)) estaSesion.sinConfirmar = true;
       if (!terminada()) setError(estaSesion.enCurso ? mensajeTransaccion(e) : MENSAJE_SIN_COMPROBAR);
     } finally {
       estaSesion.enCurso = false;
@@ -296,6 +326,8 @@ export function useContrato() {
 
   const esAdmin = !!(cuenta && datos.adminAddr && cuenta === datos.adminAddr);
 
+  const avisoPropio = porComprobar.includes(cuenta) ? MENSAJE_POR_COMPROBAR : null;
+
   return {
     cuenta,
     esAdmin,
@@ -304,9 +336,10 @@ export function useContrato() {
     estaAutorizado: datos.estaAutorizado,
     yaVoto: datos.yaVoto,
     cargando,
-    // Tras reconectar, el aviso sigue a la vista hasta cerrarlo o enviar otra operación
-    error: error ?? (cuenta && avisoOperacion),
-    avisoOperacion,
+    // En sesión, el aviso solo lo ve la cuenta que envió la operación
+    error: error ?? avisoPropio,
+    // Para la pantalla de conexión, sea de la cuenta que sea
+    avisoOperacion: porComprobar.length ? MENSAJE_POR_COMPROBAR : null,
     txExitosa,
     pasoConexion,
     otraRed,
@@ -317,9 +350,10 @@ export function useContrato() {
     emitirVoto,
     cerrarUrnas,
     limpiarMensajes: () => {
+      // El aviso solo se retira si es lo que se está viendo, no si hay otro mensaje delante
+      if (error === null) retirarAviso(cuenta);
       setError(null);
       setTxExitosa(null);
-      setAvisoOperacion(null);
     },
   };
 }
