@@ -7,6 +7,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 ### Agregado
 
 - Pruebas automáticas del frontend (`npm test` en `frontend/`), que no necesitan nodo ni MetaMask. Cubren qué pantalla ve cada rol, los resultados, la conexión y sus errores, y el voto (#7).
+- La web comprueba que MetaMask esté en la red de la elección: avisa, ofrece cambiarla (y agregar la red local si falta) y no envía operaciones fuera de ella. Si una operación pudo enviarse sin confirmarse, avisa que hay que comprobarla en MetaMask antes de repetirla (#5).
+
+### Cambiado
+
+- Nueva variable obligatoria `VITE_CHAIN_ID` en `frontend/.env`, con la red de la elección en decimal (por ejemplo, `31337` en local). Quien ya tenga `frontend/.env` debe añadirla (#5).
+- Si cambias de red o de cuenta en MetaMask estando conectado a la web, la sesión se cierra y la web vuelve al inicio, en lugar de recargar la página (#5).
 
 ### Corregido
 

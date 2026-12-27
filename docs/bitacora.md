@@ -13,6 +13,29 @@ Formato de cada entrada:
 
 ---
 
+## 2026-12-27 (#5, red de MetaMask)
+
+**Hecho:**
+
+- #19 mergeado en el PR #22. Creados el #23 (`npm ci` falla con npm 10) y el #24 (cambiar de cuenta en MetaMask sin conectarla a la web puede dejar la cuenta anterior).
+- #5 en la rama `feature/5-validar-red`: la variable `VITE_CHAIN_ID` es obligatoria y no tiene valor por defecto. En otra red, la web avisa y ofrece cambiarla; con la red local, ofrece agregarla si MetaMask no la tiene. Al cambiar de red o de cuenta estando conectado, la sesión se cierra en lugar de recargar la página. Antes de cada operación se comprueban la red y la cuenta, y la transacción lleva su `chainId`. Si una operación pudo enviarse sin confirmarse, un aviso pide comprobarla en MetaMask antes de repetirla.
+- Pruebas: 126, de las que 123 pasan y 3 son fallos esperados (#6 y #15). Revisión de seguridad sin hallazgos críticos ni altos; los de la rama, corregidos.
+- Comprobado con un nodo de Hardhat real y una wallet simulada. No probado con la extensión real de MetaMask.
+- README y CHANGELOG actualizados.
+
+**Decisiones:**
+
+- Red validada, sin recargar y con avisos en memoria. Ver [0003](decisiones/0003-validacion-de-la-red.md).
+- La 0002 deja de mencionar la recarga al cambiar de cuenta, que ya no existe.
+
+**Pendiente:**
+
+- Probar con la extensión real de MetaMask.
+- Abrir el PR del #5 hacia `develop`.
+- Seguir con el #24.
+
+---
+
 ## 2026-12-25 (#19, dependencias del frontend)
 
 **Hecho:**

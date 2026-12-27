@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { ethers } from "ethers";
 import { CONTRATO_ABI } from "../constants/contrato";
 
@@ -7,6 +8,7 @@ export const VOTANTE = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 const abi = new ethers.Interface(CONTRATO_ABI);
 const HASH = "0x" + "11".repeat(32);
 const BLOQUE = "0x" + "22".repeat(32);
+const HARDHAT = "0x7a69"; // 31337, la red local de Hardhat
 
 // Error con la forma que entrega MetaMask (EIP-1193)
 export const errorWallet = (code, message = "fallo simulado") =>
@@ -22,14 +24,46 @@ export const errorWallet = (code, message = "fallo simulado") =>
  * - `fallos`: error que lanza.
  * - `respuestas`: valor que devuelve en lugar del simulado.
  * - `pausas`: promesa que se espera antes de responder.
+ * Pedir un método no simulado, sin fallo ni respuesta, deja un aviso en la consola y falla.
  *
  * `alEnviar` se ejecuta al enviar una transacción, `enviadas` guarda las transacciones
  * enviadas y `pedidos`, los métodos pedidos.
+ *
+ * La red activa es `chainId`, en hexadecimal como en MetaMask; `redes` son las que la
+ * wallet conoce y `agregadas`, las recibidas con wallet_addEthereumChain, que además
+ * cambia a la red agregada. `cambiarRed` imita un cambio de red y emite `chainChanged`.
+ * La cuenta activa es `cuenta`; con `null` no hay ninguna, como con la wallet bloqueada.
+ * `cambiarCuenta` la cambia y emite `accountsChanged` con la lista de cuentas.
+ * `emitir` envía un evento a la app sin cambiar la red ni la cuenta.
+ * `estadoRecibo` es el resultado con el que se mina: con "0x0" la transacción se revierte.
+ * Como MetaMask, al recibir un envío con un `chainId` distinto del de la red activa lo
+ * rechaza sin enviarlo.
  */
-export function simularWallet({ cuenta = ADMIN, eleccion = {}, alEnviar } = {}) {
+export function simularWallet({
+  cuenta = ADMIN,
+  chainId = HARDHAT,
+  eleccion = {},
+  alEnviar,
+} = {}) {
+  const oyentes = new EventEmitter();
   const wallet = {
     pedidos: [],
     enviadas: [],
+    agregadas: [],
+    cuenta,
+    chainId,
+    estadoRecibo: "0x1",
+    redes: [...new Set([HARDHAT, chainId])],
+    emitir: (evento, dato) => oyentes.emit(evento, dato),
+    cambiarRed(nueva) {
+      if (nueva === wallet.chainId) return;
+      wallet.chainId = nueva;
+      wallet.emitir("chainChanged", nueva);
+    },
+    cambiarCuenta(nueva) {
+      wallet.cuenta = nueva;
+      wallet.emitir("accountsChanged", nueva ? [nueva] : []);
+    },
     fallos: {},
     respuestas: {},
     pausas: {},
@@ -44,6 +78,9 @@ export function simularWallet({ cuenta = ADMIN, eleccion = {}, alEnviar } = {}) 
   };
 
   let enviada; // última transacción enviada
+  let redEnviada; // red en la que se envió
+  // Como un nodo real, el de otra red no conoce la transacción
+  const enRedEnviada = (datos) => (wallet.chainId === redEnviada ? datos : null);
   const datosMinados = () => ({
     blockHash: BLOQUE,
     blockNumber: "0x1",
@@ -53,10 +90,22 @@ export function simularWallet({ cuenta = ADMIN, eleccion = {}, alEnviar } = {}) 
     to: enviada.to,
   });
 
+  const cuentas = () => (wallet.cuenta ? [wallet.cuenta] : []);
   const metodos = {
-    eth_requestAccounts: () => [cuenta],
-    eth_accounts: () => [cuenta],
-    eth_chainId: () => "0x7a69", // 31337, la red local de Hardhat
+    eth_requestAccounts: cuentas,
+    eth_accounts: cuentas,
+    eth_chainId: () => wallet.chainId,
+    wallet_switchEthereumChain: ([{ chainId }]) => {
+      if (!wallet.redes.includes(chainId)) throw errorWallet(4902);
+      wallet.cambiarRed(chainId);
+      return null;
+    },
+    wallet_addEthereumChain: ([red]) => {
+      wallet.agregadas.push(red);
+      wallet.redes.push(red.chainId);
+      wallet.cambiarRed(red.chainId);
+      return null;
+    },
     eth_blockNumber: () => "0x1",
     eth_estimateGas: () => "0x30d40",
     eth_call: ([{ data }]) => {
@@ -65,12 +114,20 @@ export function simularWallet({ cuenta = ADMIN, eleccion = {}, alEnviar } = {}) 
       return abi.encodeFunctionResult(name, [typeof valor === "function" ? valor(...args) : valor]);
     },
     eth_sendTransaction: ([transaccion]) => {
+      const { chainId } = transaccion;
+      if (chainId && chainId !== wallet.chainId) {
+        throw errorWallet(
+          -32602,
+          `Invalid transaction params: chainId must match the network client, got: ${chainId}, expected: ${wallet.chainId}`,
+        );
+      }
       enviada = transaccion;
+      redEnviada = wallet.chainId;
       wallet.enviadas.push(transaccion);
       alEnviar?.(wallet);
       return HASH;
     },
-    eth_getTransactionByHash: () => ({
+    eth_getTransactionByHash: () => enRedEnviada({
       ...datosMinados(),
       hash: HASH,
       input: enviada.data,
@@ -78,16 +135,16 @@ export function simularWallet({ cuenta = ADMIN, eleccion = {}, alEnviar } = {}) 
       value: "0x0",
       gas: "0x30d40",
       gasPrice: "0x1",
-      chainId: "0x7a69",
+      chainId: redEnviada,
       r: "0x" + "33".repeat(32),
       s: "0x" + "44".repeat(32),
-      v: "0xf4f6",
+      v: ethers.toQuantity(BigInt(redEnviada) * 2n + 36n), // EIP-155
     }),
-    eth_getTransactionReceipt: () => ({
+    eth_getTransactionReceipt: () => enRedEnviada({
       ...datosMinados(),
       transactionHash: HASH,
       contractAddress: null,
-      status: "0x1",
+      status: wallet.estadoRecibo,
       logs: [],
       logsBloom: "0x" + "00".repeat(256),
       gasUsed: "0x1",
@@ -97,8 +154,8 @@ export function simularWallet({ cuenta = ADMIN, eleccion = {}, alEnviar } = {}) 
   };
 
   window.ethereum = {
-    on() {},
-    removeListener() {},
+    on: oyentes.on.bind(oyentes),
+    removeListener: oyentes.removeListener.bind(oyentes),
     async request({ method, params }) {
       wallet.pedidos.push(method);
       await wallet.pausas[method];
