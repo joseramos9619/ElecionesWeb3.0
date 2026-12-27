@@ -6,7 +6,7 @@ import "./App.css";
 
 export default function App() {
   const estado = useContrato();
-  const { cuenta, esAdmin, estaAutorizado, yaVoto, error, avisoOperacion, pasoConexion, otraRed, conectarWallet, cambiarRed } = estado;
+  const { cuenta, esAdmin, estaAutorizado, yaVoto, error, avisoOperacion, pasoConexion, avisoSalida, otraRed, conectarWallet, cambiarRed, salir } = estado;
 
   if (!cuenta) {
     return (
@@ -16,6 +16,8 @@ export default function App() {
         avisoOperacion={avisoOperacion}
         otraRed={otraRed}
         pasoConexion={pasoConexion}
+        avisoSalida={avisoSalida}
+        onSalir={salir}
       />
     );
   }
@@ -42,6 +44,10 @@ export default function App() {
         <p className="nota">
           Comunica esta dirección al administrador para que te autorice.
         </p>
+        <p className="nota">¿No es tu cuenta? Sal y conecta la tuya.</p>
+        <button type="button" className="btn btn-secundario" onClick={salir}>
+          Salir
+        </button>
       </div>
     </div>
   );

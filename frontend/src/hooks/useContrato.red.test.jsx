@@ -101,7 +101,7 @@ describe("configuración de la red", () => {
     await conectar();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(avisoOtraRed(nombre));
-    expect(screen.getByRole("button")).toHaveAccessibleName(/^Cambiar a la red /);
+    expect(screen.getByRole("button", { name: /^Cambiar a la red / })).toBeEnabled();
   });
 });
 
@@ -303,7 +303,7 @@ describe("cambiar de red desde la app", () => {
 });
 
 const INTERRUMPIDA =
-  "La red o la cuenta cambió con una operación en curso. Puede haberse guardado: quien la envió debe comprobarlo en la actividad de MetaMask antes de repetirla.";
+  "La sesión se cerró con una operación en curso. Puede haberse guardado: quien la envió debe comprobarlo en la actividad de MetaMask antes de repetirla.";
 const RED_CAMBIO = "La red de MetaMask cambió mientras conectábamos. Vuelve a conectar.";
 const cambiarRed = (wallet, chainId) => act(() => wallet.cambiarRed(chainId));
 const avisos = () => screen.queryAllByRole("alert").map((aviso) => aviso.textContent);

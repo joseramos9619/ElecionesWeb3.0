@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ethers } from "ethers";
+import CuentaActiva from "./CuentaActiva";
 import ResultadosView from "./ResultadosView";
 
 export default function AdminView({ estado }) {
@@ -14,6 +15,7 @@ export default function AdminView({ estado }) {
     autorizarVotante,
     cerrarUrnas,
     limpiarMensajes,
+    salir,
   } = estado;
 
   const [nombreCandidato, setNombreCandidato] = useState("");
@@ -67,9 +69,7 @@ export default function AdminView({ estado }) {
             Ver resultados
           </button>
         </div>
-        <span className="cuenta-chip" title={cuenta}>
-          {cuenta.slice(0, 6)}...{cuenta.slice(-4)}
-        </span>
+        <CuentaActiva cuenta={cuenta} onSalir={salir} />
       </header>
 
       {(error || txExitosa) && (

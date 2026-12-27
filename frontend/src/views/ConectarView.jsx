@@ -1,9 +1,10 @@
 import { NOMBRE_RED } from "../constants/red";
 
-export default function ConectarView({ onConectar, error, avisoOperacion, otraRed, pasoConexion }) {
+export default function ConectarView({ onConectar, error, avisoOperacion, otraRed, pasoConexion, avisoSalida, onSalir }) {
   let textoBoton = error ? "Reintentar" : "Conectar con MetaMask";
   if (otraRed) textoBoton = `Cambiar a la red ${NOMBRE_RED}`;
   if (pasoConexion === "wallet") textoBoton = "Esperando a MetaMask...";
+  if (pasoConexion === "salida") textoBoton = "Saliendo...";
   if (pasoConexion === "contrato") textoBoton = "Cargando la elección...";
 
   // Si el último intento falló, se explica el fallo; el botón sigue ofreciendo el cambio de red
@@ -25,6 +26,18 @@ export default function ConectarView({ onConectar, error, avisoOperacion, otraRe
         >
           {textoBoton}
         </button>
+        {/* Cambiar de red reutiliza el permiso: quien llega debe poder retirarlo antes */}
+        {otraRed && (
+          <button
+            type="button"
+            className="btn btn-secundario"
+            onClick={onSalir}
+            disabled={pasoConexion !== null}
+          >
+            Salir
+          </button>
+        )}
+        {avisoSalida && <p className="mensaje-error" role="alert">{avisoSalida}</p>}
         {avisoOperacion && <p className="mensaje-error" role="alert">{avisoOperacion}</p>}
         {mensaje && <p className="mensaje-error" role="alert">{mensaje}</p>}
         <p className="nota">

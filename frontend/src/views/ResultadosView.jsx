@@ -1,7 +1,9 @@
+import CuentaActiva from "./CuentaActiva";
+
 const AVATARES = ["🎓", "📚", "🏆", "🌟", "🎯", "💡", "🔬", "🎨"];
 
 export default function ResultadosView({ estado, onVolver, votoReciente }) {
-  const { cuenta, candidatos, urnasCerradas } = estado;
+  const { cuenta, candidatos, urnasCerradas, salir } = estado;
 
   const totalVotos = candidatos.reduce((s, c) => s + c.votos, 0);
   const maxVotos = Math.max(...candidatos.map((c) => c.votos), 1);
@@ -23,9 +25,7 @@ export default function ResultadosView({ estado, onVolver, votoReciente }) {
             </button>
           )}
         </div>
-        <span className="cuenta-chip" title={cuenta}>
-          {cuenta.slice(0, 6)}...{cuenta.slice(-4)}
-        </span>
+        <CuentaActiva cuenta={cuenta} onSalir={salir} />
       </header>
 
       {votoReciente && (

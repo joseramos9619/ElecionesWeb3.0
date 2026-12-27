@@ -9,7 +9,8 @@ const MENSAJE_RED_CAMBIO = "La red de MetaMask cambió mientras conectábamos. V
 const MENSAJE_CUENTA_CAMBIO = "La cuenta de MetaMask cambió mientras conectábamos. Vuelve a conectar.";
 const MENSAJE_CUENTA_SALIO = "Cerramos tu sesión porque la cuenta de MetaMask cambió o se desconectó. Vuelve a conectar.";
 // Sirve también para quien no la envió: no da por hecho quién lo lee ni muestra la wallet
-const MENSAJE_POR_COMPROBAR = "La red o la cuenta cambió con una operación en curso. Puede haberse guardado: quien la envió debe comprobarlo en la actividad de MetaMask antes de repetirla.";
+const MENSAJE_POR_COMPROBAR = "La sesión se cerró con una operación en curso. Puede haberse guardado: quien la envió debe comprobarlo en la actividad de MetaMask antes de repetirla.";
+const MENSAJE_SIGUE_CONECTADO = "Cerramos tu sesión, pero MetaMask sigue conectado a esta web. Desconéctala desde MetaMask.";
 const SIN_DATOS = { adminAddr: null, candidatos: [], urnasCerradas: false, estaAutorizado: false, yaVoto: false };
 
 const enRedEsperada = async (provider) =>
@@ -37,13 +38,20 @@ const pedirCuentaYRed = (provider) =>
     },
   }]);
 
-// Retira el permiso anterior: en un equipo compartido puede ser de otra persona (#24)
-async function pedirCuentaNueva(provider) {
+// No todas las wallets lo admiten: devuelve false si la petición falló
+async function retirarPermiso(provider) {
   try {
     await provider.send("wallet_revokePermissions", [PERMISO_CUENTA]);
+    return true;
   } catch (e) {
-    registrarError(e); // no todas las wallets lo admiten
+    registrarError(e);
+    return false;
   }
+}
+
+// Retira el permiso anterior: en un equipo compartido puede ser de otra persona (#24)
+async function pedirCuentaNueva(provider) {
+  await retirarPermiso(provider);
   try {
     await pedirCuentaYRed(provider);
   } catch (e) {
@@ -168,7 +176,8 @@ export function useContrato() {
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState(null);
   const [txExitosa, setTxExitosa] = useState(null);
-  const [pasoConexion, setPasoConexion] = useState(null); // null | "wallet" | "contrato"
+  const [pasoConexion, setPasoConexion] = useState(null); // null | "wallet" | "contrato" | "salida"
+  const [avisoSalida, setAvisoSalida] = useState(null); // aparte de error: no hay nada que reintentar
   const [otraRed, setOtraRed] = useState(false);
   // Cuentas con una operación que puede haberse guardado sin que la app lo sepa.
   // Solo en memoria: al recargar la página se pierde
@@ -237,6 +246,7 @@ export function useContrato() {
 
   const conectar = async (cambiarRed) => {
     setError(null);
+    setAvisoSalida(null);
     if (!window.ethereum) {
       setError("No encontramos MetaMask. Instálalo desde metamask.io y recarga la página.");
       return;
@@ -311,6 +321,27 @@ export function useContrato() {
       // ethers lanza NETWORK_ERROR si la red cambia a mitad de la conexión
       if (e?.code === "NETWORK_ERROR" || salioDeLaRed()) await descartarConexion();
       else setError(mensajeConexion(e));
+    } finally {
+      setPasoConexion(null);
+    }
+  };
+
+  const salir = async () => {
+    cerrarSesion();
+    // La propia retirada emite eventos: sin intento de conexión no dejan avisos
+    haIntentado.current = false;
+    setOtraRed(false);
+    setError(null);
+    setAvisoSalida(null);
+    setPasoConexion("salida");
+    const provider = new ethers.BrowserProvider(window.ethereum, CHAIN_ID);
+    try {
+      // La wallet puede responder sin haberlo retirado
+      const retirado = await retirarPermiso(provider);
+      if (!retirado || (await cuentaActiva(provider))) setAvisoSalida(MENSAJE_SIGUE_CONECTADO);
+    } catch (e) {
+      registrarError(e);
+      setAvisoSalida(MENSAJE_SIGUE_CONECTADO);
     } finally {
       setPasoConexion(null);
     }
@@ -398,7 +429,9 @@ export function useContrato() {
     avisoOperacion: porComprobar.length ? MENSAJE_POR_COMPROBAR : null,
     txExitosa,
     pasoConexion,
+    avisoSalida,
     otraRed,
+    salir,
     conectarWallet: () => conectar(false),
     cambiarRed: () => conectar(true),
     registrarCandidato,
