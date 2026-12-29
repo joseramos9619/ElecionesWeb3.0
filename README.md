@@ -49,7 +49,7 @@ Navegador (React) → MetaMask → Red Ethereum → VotacionEscolar.sol
 
 ## Requisitos
 
-- [Node.js](https://nodejs.org/) 20.19 o superior de la rama 20, o 22.12 o superior, para ejecutar la aplicación. Para las pruebas del frontend (`npm test`) hace falta 22.22.2 o superior de la rama 22, 24.15 o superior de la rama 24, o 26 o superior. Probado con 26.15.1.
+- [Node.js](https://nodejs.org/): recomendamos 22.22.2 o superior de la rama 22, o 24.15 o superior de la rama 24. Con esas versiones funcionan la aplicación, las pruebas del frontend (`npm test`) y el contrato. La aplicación también arranca con 20.19 o 22.12 (Vite), pero las pruebas del frontend no funcionan por debajo de las versiones recomendadas. Probado también con 26.15.1, aunque Hardhat no la declara compatible.
 - Un navegador con [MetaMask](https://metamask.io/).
 
 ## Puesta en marcha
@@ -153,7 +153,7 @@ La web no puede impedir que alguien con MetaMask desbloqueado elija cualquier cu
 | `SEPOLIA_RPC_URL`       | Terminal        | URL del nodo RPC para desplegar en Sepolia            |
 | `PRIVATE_KEY`           | Terminal        | Clave de la wallet que despliega y será administradora |
 
-Hardhat no lee archivos `.env` en este proyecto: las dos últimas variables se exportan en la terminal antes de desplegar. Usa una wallet exclusiva para pruebas y nunca subas su clave al repositorio.
+Hardhat no lee archivos `.env` en este proyecto: las dos últimas variables se exportan en la terminal antes de desplegar. Usa una wallet exclusiva para pruebas y nunca subas su clave al repositorio. Exporta la clave justo antes de desplegar y cierra esa terminal al terminar: cualquier dependencia que se ejecute en ella podría leerla.
 
 ## Estructura
 
