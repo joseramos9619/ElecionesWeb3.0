@@ -299,6 +299,16 @@
   gap: 14px;
 }
 
+.cuenta-completa {
+  background: var(--azul-claro);
+  color: var(--azul);
+  padding: 8px 12px;
+  border-radius: var(--radio-chico);
+  font-family: monospace;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 /* ── ResultadosView ─────────────────────────────────── */
 
 .resultados-header {

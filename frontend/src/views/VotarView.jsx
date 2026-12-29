@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ethers } from "ethers";
 import CuentaActiva from "./CuentaActiva";
 import ResultadosView from "./ResultadosView";
 
@@ -61,6 +62,11 @@ export default function VotarView({ estado }) {
               <p>
                 Votarás por: <strong>{candidatos.find((c) => c.id === seleccionado)?.nombre}</strong>
               </p>
+              <div>
+                <p>Votarás con la cuenta:</p>
+                <p className="cuenta-completa">{ethers.getAddress(cuenta)}</p>
+                <p className="nota">Si no es la tuya, pulsa «Salir» y conecta la tuya.</p>
+              </div>
               {!confirmando ? (
                 <button className="btn btn-primario btn-grande" onClick={() => setConfirmar(true)}>
                   Confirmar voto

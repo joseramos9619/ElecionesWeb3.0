@@ -1,5 +1,8 @@
 import { render, screen } from "@testing-library/react";
-import { expect, test } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, test } from "vitest";
+import App from "../App";
+import { ADMIN, VOTANTE, simularWallet } from "../pruebas/wallet";
 import ResultadosView from "./ResultadosView";
 
 const NOMBRES = ["Ana", "Beto", "Carla"];
@@ -63,4 +66,46 @@ test.fails("sin votos no anuncia ganador (#6)", () => {
   mostrarResultados([0, 0], { urnasCerradas: true });
 
   expect(anuncioGanador()).not.toBeInTheDocument();
+});
+
+describe("recordatorio de salir (#24)", () => {
+  const RECORDATORIO = "Si compartes este equipo, pulsa «Salir» antes de dejarlo.";
+  const pulsar = (nombre) => userEvent.click(screen.getByRole("button", { name: nombre }));
+
+  async function entrar({ cuenta = VOTANTE, eleccion, alEnviar } = {}) {
+    simularWallet({
+      cuenta,
+      alEnviar,
+      eleccion: { obtenerCandidatos: [[0, "Ana", 1]], votantesAutorizados: true, ...eleccion },
+    });
+    render(<App />);
+    await pulsar("Conectar con MetaMask");
+  }
+
+  test("aparece al terminar de votar", async () => {
+    await entrar({ alEnviar: (wallet) => (wallet.eleccion.yaVoto = true) });
+    await screen.findByText(/Emite tu voto/);
+    expect(screen.queryByText(RECORDATORIO)).not.toBeInTheDocument();
+
+    await pulsar(/Ana/);
+    await pulsar("Confirmar voto");
+    await pulsar("Firmar y emitir");
+
+    expect(await screen.findByText(RECORDATORIO)).toBeInTheDocument();
+    expect(screen.getByText(/Tu voto fue registrado/)).toBeInTheDocument();
+  });
+
+  test("aparece a quien entra habiendo votado", async () => {
+    await entrar({ eleccion: { yaVoto: true } });
+
+    expect(await screen.findByText(RECORDATORIO)).toBeInTheDocument();
+  });
+
+  test("no aparece al administrador, aunque conste que votó", async () => {
+    await entrar({ cuenta: ADMIN, eleccion: { yaVoto: true } });
+    await userEvent.click(await screen.findByRole("button", { name: "Ver resultados" }));
+
+    expect(screen.getByText("Conteo de votos")).toBeInTheDocument();
+    expect(screen.queryByText(RECORDATORIO)).not.toBeInTheDocument();
+  });
 });

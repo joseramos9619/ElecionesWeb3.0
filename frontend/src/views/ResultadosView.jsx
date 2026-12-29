@@ -29,9 +29,12 @@ export default function ResultadosView({ estado, onVolver, votoReciente }) {
       </header>
 
       {votoReciente && (
-        <div className="alerta alerta-exito">
-          ¡Tu voto fue registrado en la blockchain! Los resultados se actualizan en tiempo real.
-        </div>
+        <>
+          <div className="alerta alerta-exito">
+            ¡Tu voto fue registrado en la blockchain! Los resultados se actualizan en tiempo real.
+          </div>
+          <p className="nota nota-centro">Si compartes este equipo, pulsa «Salir» antes de dejarlo.</p>
+        </>
       )}
 
       {ganador && (
