@@ -24,11 +24,11 @@ La dirección del contrato no dice en qué red está. Si MetaMask está en otra 
 ## Consecuencias
 
 - Quien ya tenga `frontend/.env` debe añadir `VITE_CHAIN_ID`. El archivo `frontend/.env.example` ya la incluye.
-- Si la persona cambia de cuenta o de red con la web abierta, la sesión se cierra y tiene que volver a conectar.
+- Si la persona cambia de red con la web abierta, la sesión se cierra y tiene que volver a conectar. Si cambia de cuenta, la sesión se cierra solo si la nueva ya tenía permiso o si se retiró el permiso; si no, la web sigue con la anterior (ver [0004](0004-permiso-de-la-cuenta.md)).
 - Límites conocidos:
   - Recargar la página borra el aviso de operaciones sin confirmar.
   - El aviso puede salir aunque no se enviara nada, si el nodo falla justo antes de enviar.
   - El aviso podría retirarse antes de tiempo si queda una ventana de MetaMask sin firmar y se confirma otra operación. Es un razonamiento a partir del código, no reproducido; relacionado con el #17.
   - El identificador de la red no distingue dos nodos locales con `31337`.
-  - Si en MetaMask se elige una cuenta que nunca se conectó a la web, la web puede seguir con la cuenta anterior (#24).
-- Lo probado: un nodo de Hardhat real y una wallet simulada en las pruebas. No se probó con la extensión real de MetaMask.
+  - Si en MetaMask se elige una cuenta que nunca se conectó a la web, la web sigue con la anterior hasta «Salir», recargar la página o conectar de nuevo (#24). Desde el #24 se conecta pidiendo la cuenta cada vez: ver [0004](0004-permiso-de-la-cuenta.md).
+- Lo probado en el #5: un nodo de Hardhat real y una wallet simulada en las pruebas. La extensión real de MetaMask se probó después, en el #24 y el #26 (ver 0004).

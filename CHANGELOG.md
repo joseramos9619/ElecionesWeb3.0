@@ -8,17 +8,23 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 - Pruebas automáticas del frontend (`npm test` en `frontend/`), que no necesitan nodo ni MetaMask. Cubren qué pantalla ve cada rol, los resultados, la conexión y sus errores, y el voto (#7).
 - La web comprueba que MetaMask esté en la red de la elección: avisa, ofrece cambiarla (y agregar la red local si falta) y no envía operaciones fuera de ella. Si una operación pudo enviarse sin confirmarse, avisa que hay que comprobarla en MetaMask antes de repetirla (#5).
+- Botón «Salir» en la cabecera: retira el permiso de la cuenta en MetaMask y deja el equipo libre para la siguiente persona (#24).
+- Antes de firmar el voto se muestra la dirección completa de la cuenta, y tras votar un recordatorio de pulsar «Salir» (#24).
 
 ### Cambiado
 
 - Nueva variable obligatoria `VITE_CHAIN_ID` en `frontend/.env`, con la red de la elección en decimal (por ejemplo, `31337` en local). Quien ya tenga `frontend/.env` debe añadirla (#5).
-- Si cambias de red o de cuenta en MetaMask estando conectado a la web, la sesión se cierra y la web vuelve al inicio, en lugar de recargar la página (#5).
+- Si cambias de red en MetaMask estando conectado a la web, la sesión se cierra y la web vuelve al inicio, en lugar de recargar la página (#5). Lo mismo pasa al cambiar de cuenta, pero solo si la nueva ya tenía permiso o se retiró el permiso; con una cuenta sin permiso, la web sigue con la anterior (#24).
+- «Conectar» pide la cuenta y la red en cada conexión, así que MetaMask abre una ventana más (#24, #26).
 
 ### Corregido
 
 - La web ya no muestra «Sin acceso» cuando falla la conexión. Mientras conecta, el botón indica el paso («Esperando a MetaMask...» o «Cargando la elección...»), y si falla muestra el motivo con «Reintentar» (#4).
 - Los errores de conexión y de transacciones tienen mensajes claros en español: cancelar en MetaMask, una solicitud pendiente en MetaMask, una elección sin configurar, una red sin contrato y un fallo al conectar o al enviar la operación (#4).
 - Si la operación se guardó pero no se pudieron actualizar los datos, la web lo indica y pide no repetirla (#4).
+- Al elegir en MetaMask una cuenta que nunca se conectó a la web, la web seguía con la cuenta anterior y se podía votar con ella sin darse cuenta. «Conectar» ahora pide la cuenta cada vez (#24).
+- Tras agregar la red desde la web, la cuenta no podía votar: MetaMask rechazaba el envío sin abrir ninguna ventana. La web ahora pide también el permiso de la cuenta en esa red (#26).
+- Si MetaMask rechaza el envío por falta de permiso, el mensaje dice que no se envió y qué hacer, en lugar de «No pudimos confirmar la operación» (#26).
 
 ### Seguridad
 

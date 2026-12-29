@@ -103,12 +103,12 @@ describe("al conectar", () => {
   test.each([
     {
       caso: "la solicitud cancelada",
-      fallos: { eth_requestAccounts: errorWallet(4001) },
+      fallos: { wallet_requestPermissions: errorWallet(4001) },
       mensaje: CANCELADA,
     },
     {
       caso: "una solicitud pendiente",
-      fallos: { eth_requestAccounts: errorWallet(-32002) },
+      fallos: { wallet_requestPermissions: errorWallet(-32002) },
       mensaje: "MetaMask tiene una solicitud pendiente. Abre la extensión y respóndela.",
     },
     {

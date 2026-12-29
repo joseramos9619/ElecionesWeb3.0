@@ -101,7 +101,7 @@ describe("configuración de la red", () => {
     await conectar();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(avisoOtraRed(nombre));
-    expect(screen.getByRole("button")).toHaveAccessibleName(/^Cambiar a la red /);
+    expect(screen.getByRole("button", { name: /^Cambiar a la red / })).toBeEnabled();
   });
 });
 
@@ -165,12 +165,13 @@ describe("cambiar de red desde la app", () => {
     // ethers envía las solicitudes con un temporizador: se deja pasar antes de comprobar
     await act(() => new Promise((resolver) => setTimeout(resolver, 50)));
     expect(botonCambiar()).toBeEnabled();
-    expect(cambios()).toEqual([]);
+    const alConectar = ["wallet_revokePermissions", "wallet_requestPermissions"];
+    expect(cambios().map(({ method }) => method)).toEqual(alConectar);
 
     await pulsar(CAMBIAR);
 
     expect(await papeleta()).toBeInTheDocument();
-    expect(cambios()).toEqual([{ method: CAMBIO, params: [{ chainId: HARDHAT }] }]);
+    expect(cambios().slice(alConectar.length)).toEqual([{ method: CAMBIO, params: [{ chainId: HARDHAT }] }]);
     expect(wallet.agregadas).toEqual([]);
   });
 
@@ -186,7 +187,7 @@ describe("cambiar de red desde la app", () => {
     await pulsar(CAMBIAR);
 
     expect(await papeleta()).toBeInTheDocument();
-    expect(cambios().map(({ method }) => method)).toEqual([CAMBIO, ALTA, CAMBIO]);
+    expect(cambios().map(({ method }) => method)).toEqual([CAMBIO, ALTA, CAMBIO, "wallet_requestPermissions"]);
     expect(wallet.agregadas).toEqual([
       {
         chainId: HARDHAT,
@@ -201,10 +202,10 @@ describe("cambiar de red desde la app", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const AppSepolia = await importarApp("11155111");
     const wallet = simularWallet({ chainId: HARDHAT });
-    const cambios = espiarSolicitudes();
     render(<AppSepolia />);
     await conectar();
     await screen.findByRole("alert");
+    const cambios = espiarSolicitudes();
 
     await pulsar("Cambiar a la red Sepolia");
 
@@ -302,7 +303,7 @@ describe("cambiar de red desde la app", () => {
 });
 
 const INTERRUMPIDA =
-  "La red o la cuenta cambió con una operación en curso. Puede haberse guardado: quien la envió debe comprobarlo en la actividad de MetaMask antes de repetirla.";
+  "La sesión se cerró con una operación en curso. Puede haberse guardado: quien la envió debe comprobarlo en la actividad de MetaMask antes de repetirla.";
 const RED_CAMBIO = "La red de MetaMask cambió mientras conectábamos. Vuelve a conectar.";
 const cambiarRed = (wallet, chainId) => act(() => wallet.cambiarRed(chainId));
 const avisos = () => screen.queryAllByRole("alert").map((aviso) => aviso.textContent);
@@ -835,7 +836,7 @@ describe("cambio de cuenta", () => {
     expect(avisos()).toEqual([avisoOtraRed("Hardhat local")]);
   });
 
-  test.each(["eth_requestAccounts", "eth_call"])(
+  test.each(["wallet_requestPermissions", "eth_call"])(
     "el primer permiso, emitido durante %s, no interrumpe la conexión",
     async (metodo) => {
       const wallet = abrirApp();

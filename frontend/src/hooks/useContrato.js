@@ -9,7 +9,9 @@ const MENSAJE_RED_CAMBIO = "La red de MetaMask cambió mientras conectábamos. V
 const MENSAJE_CUENTA_CAMBIO = "La cuenta de MetaMask cambió mientras conectábamos. Vuelve a conectar.";
 const MENSAJE_CUENTA_SALIO = "Cerramos tu sesión porque la cuenta de MetaMask cambió o se desconectó. Vuelve a conectar.";
 // Sirve también para quien no la envió: no da por hecho quién lo lee ni muestra la wallet
-const MENSAJE_POR_COMPROBAR = "La red o la cuenta cambió con una operación en curso. Puede haberse guardado: quien la envió debe comprobarlo en la actividad de MetaMask antes de repetirla.";
+const MENSAJE_POR_COMPROBAR = "La sesión se cerró con una operación en curso. Puede haberse guardado: quien la envió debe comprobarlo en la actividad de MetaMask antes de repetirla.";
+const MENSAJE_SALIDA_SIN_CONFIRMAR = "Cerramos tu sesión, pero no pudimos confirmar que MetaMask se desconectara de esta web. Compruébalo en MetaMask.";
+const MENSAJE_CUENTA_ANTERIOR = "Tu wallet sigue conectada con la cuenta anterior. Desconecta esta web desde la wallet y vuelve a conectar.";
 const SIN_DATOS = { adminAddr: null, candidatos: [], urnasCerradas: false, estaAutorizado: false, yaVoto: false };
 
 const enRedEsperada = async (provider) =>
@@ -23,6 +25,68 @@ const cuentaActiva = async (provider) =>
 const redDesconocida = (e) =>
   e?.error?.code === 4902 || e?.error?.data?.originalError?.code === 4902;
 
+// La persona cerró la ventana de MetaMask o tiene otra sin responder: no se le abre una más
+const canceladaOPendiente = (e) => e?.code === "ACTION_REJECTED" || e?.error?.code === -32002;
+
+const PERMISO_CUENTA = { eth_accounts: {} };
+
+// Juntas, porque MetaMask da permiso a cada cuenta red por red (#26). En MetaMask siempre abre ventana
+const pedirCuentaYRed = (provider) =>
+  provider.send("wallet_requestPermissions", [{
+    ...PERMISO_CUENTA,
+    "endowment:permitted-chains": {
+      caveats: [{ type: "restrictNetworkSwitching", value: [ethers.toQuantity(CHAIN_ID)] }],
+    },
+  }]);
+
+// No todas las wallets lo admiten: devuelve false si la petición falló
+async function retirarPermiso(provider) {
+  try {
+    await provider.send("wallet_revokePermissions", [PERMISO_CUENTA]);
+    return true;
+  } catch (e) {
+    registrarError(e);
+    return false;
+  }
+}
+
+// Retira el permiso anterior: en un equipo compartido puede ser de otra persona (#24).
+// Devuelve false si la wallet se quedó con la cuenta anterior y no permite elegir otra
+async function pedirCuentaNueva(provider) {
+  await retirarPermiso(provider);
+  try {
+    await pedirCuentaYRed(provider);
+  } catch (e) {
+    if (canceladaOPendiente(e)) throw e;
+    registrarError(e);
+    // MetaMask no tiene la red o la wallet no admite pedirla: se pide solo la cuenta.
+    // Si aún hay una, la retirada no surtió efecto y eth_requestAccounts no preguntaría
+    if (!(await cuentaActiva(provider))) {
+      await provider.send("eth_requestAccounts", []);
+      return true;
+    }
+    try {
+      await provider.send("wallet_requestPermissions", [PERMISO_CUENTA]);
+    } catch (otro) {
+      if (canceladaOPendiente(otro)) throw otro;
+      registrarError(otro);
+      return false;
+    }
+  }
+  return true;
+}
+
+// Al agregar una red, MetaMask deja la cuenta sin permiso en ella (#26).
+// Otras wallets no lo necesitan: si no admiten pedirlo, se sigue
+async function permitirRedAgregada(provider) {
+  try {
+    await pedirCuentaYRed(provider);
+  } catch (e) {
+    if (canceladaOPendiente(e)) throw e;
+    registrarError(e);
+  }
+}
+
 async function pedirCambioDeRed(provider) {
   const chainId = ethers.toQuantity(CHAIN_ID);
   const cambiar = () => provider.send("wallet_switchEthereumChain", [{ chainId }]);
@@ -32,6 +96,7 @@ async function pedirCambioDeRed(provider) {
     if (!redDesconocida(e) || !DATOS_RED) throw e;
     await provider.send("wallet_addEthereumChain", [{ chainId, ...DATOS_RED }]);
     await cambiar();
+    await permitirRedAgregada(provider);
   }
 }
 
@@ -45,7 +110,7 @@ function mensajeConexion(e) {
 
 function mensajeCambioDeRed(e) {
   // Cancelada o pendiente: se explica igual que al conectar
-  if (e?.code === "ACTION_REJECTED" || e?.error?.code === -32002) return mensajeConexion(e);
+  if (canceladaOPendiente(e)) return mensajeConexion(e);
   if (redDesconocida(e)) return `Tu MetaMask no tiene la red ${NOMBRE_RED}. Pide al administrador los datos para agregarla.`;
   return `No pudimos cambiar de red. Cambia a la red ${NOMBRE_RED} desde MetaMask y vuelve a intentarlo.`;
 }
@@ -54,6 +119,11 @@ function mensajeCambioDeRed(e) {
 const rechazadaPorChainId = (e) =>
   e?.error?.code === -32602 && !!e.error.message?.includes("chainId must match");
 
+// 4100: la cuenta no tiene permiso en la red activa. MetaMask rechaza el envío sin abrir ventana.
+// Se mira el método porque en una consulta posterior el envío ya estaría hecho
+const sinPermiso = (e) =>
+  e?.error?.code === 4100 && e.payload?.method === "eth_sendTransaction";
+
 const motivoEnTexto = (e) => e?.message?.match(/reverted with reason string '(.+?)'/)?.[1];
 
 // Solo en estos casos consta que la operación no queda pendiente ni se guardó.
@@ -61,6 +131,7 @@ const motivoEnTexto = (e) => e?.message?.match(/reverted with reason string '(.+
 const falloDefinitivo = (e) =>
   e?.code === "ACTION_REJECTED" ||
   rechazadaPorChainId(e) ||
+  sinPermiso(e) ||
   !!motivoEnTexto(e) ||
   (e?.code === "CALL_EXCEPTION" && (!!e.receipt || e.action === "estimateGas"));
 
@@ -68,6 +139,9 @@ function mensajeTransaccion(e) {
   if (e?.code === "ACTION_REJECTED") return MENSAJE_CANCELADA;
   if (rechazadaPorChainId(e)) {
     return `MetaMask no envió la operación porque no está en la red ${NOMBRE_RED}. Cambia a esa red y vuelve a intentarlo.`;
+  }
+  if (sinPermiso(e)) {
+    return `MetaMask no envió la operación porque esta cuenta no tiene permiso en la red ${NOMBRE_RED}. Pulsa «Salir», conecta de nuevo y vuelve a intentarlo.`;
   }
   // Solo se muestra el motivo de un require: ethers usa `reason` también en otros errores
   if (e?.revert?.name === "Error") return e.revert.args[0];
@@ -114,7 +188,8 @@ export function useContrato() {
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState(null);
   const [txExitosa, setTxExitosa] = useState(null);
-  const [pasoConexion, setPasoConexion] = useState(null); // null | "wallet" | "contrato"
+  const [pasoConexion, setPasoConexion] = useState(null); // null | "wallet" | "contrato" | "salida"
+  const [avisoSalida, setAvisoSalida] = useState(null); // aparte de error: no hay nada que reintentar
   const [otraRed, setOtraRed] = useState(false);
   // Cuentas con una operación que puede haberse guardado sin que la app lo sepa.
   // Solo en memoria: al recargar la página se pierde
@@ -183,6 +258,7 @@ export function useContrato() {
 
   const conectar = async (cambiarRed) => {
     setError(null);
+    setAvisoSalida(null);
     if (!window.ethereum) {
       setError("No encontramos MetaMask. Instálalo desde metamask.io y recarga la página.");
       return;
@@ -208,7 +284,12 @@ export function useContrato() {
     };
     try {
       setPasoConexion("wallet");
-      await provider.send("eth_requestAccounts", []);
+      // «Cambiar de red» sigue con la cuenta que ya se eligió; «Conectar» vuelve a preguntarla
+      if (cambiarRed) await provider.send("eth_requestAccounts", []);
+      else if (!(await pedirCuentaNueva(provider))) {
+        setError(MENSAJE_CUENTA_ANTERIOR);
+        return;
+      }
       // La persona pudo cambiarla a mano: entonces no hace falta pedirlo
       if (cambiarRed && !(await enRedEsperada(provider))) {
         try {
@@ -255,6 +336,27 @@ export function useContrato() {
       // ethers lanza NETWORK_ERROR si la red cambia a mitad de la conexión
       if (e?.code === "NETWORK_ERROR" || salioDeLaRed()) await descartarConexion();
       else setError(mensajeConexion(e));
+    } finally {
+      setPasoConexion(null);
+    }
+  };
+
+  const salir = async () => {
+    cerrarSesion();
+    // La propia retirada emite eventos: sin intento de conexión no dejan avisos
+    haIntentado.current = false;
+    setOtraRed(false);
+    setError(null);
+    setAvisoSalida(null);
+    setPasoConexion("salida");
+    const provider = new ethers.BrowserProvider(window.ethereum, CHAIN_ID);
+    try {
+      // La wallet puede responder sin haberlo retirado
+      const retirado = await retirarPermiso(provider);
+      if (!retirado || (await cuentaActiva(provider))) setAvisoSalida(MENSAJE_SALIDA_SIN_CONFIRMAR);
+    } catch (e) {
+      registrarError(e);
+      setAvisoSalida(MENSAJE_SALIDA_SIN_CONFIRMAR);
     } finally {
       setPasoConexion(null);
     }
@@ -342,7 +444,9 @@ export function useContrato() {
     avisoOperacion: porComprobar.length ? MENSAJE_POR_COMPROBAR : null,
     txExitosa,
     pasoConexion,
+    avisoSalida,
     otraRed,
+    salir,
     conectarWallet: () => conectar(false),
     cambiarRed: () => conectar(true),
     registrarCandidato,

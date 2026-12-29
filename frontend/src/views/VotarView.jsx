@@ -1,10 +1,12 @@
 import { useState } from "react";
+import { ethers } from "ethers";
+import CuentaActiva from "./CuentaActiva";
 import ResultadosView from "./ResultadosView";
 
 const AVATARES = ["🎓", "📚", "🏆", "🌟", "🎯", "💡", "🔬", "🎨"];
 
 export default function VotarView({ estado }) {
-  const { cuenta, candidatos, cargando, error, txExitosa, yaVoto, emitirVoto, limpiarMensajes } = estado;
+  const { cuenta, candidatos, cargando, error, txExitosa, yaVoto, emitirVoto, limpiarMensajes, salir } = estado;
   const [seleccionado, setSeleccionado] = useState(null);
   const [confirmando, setConfirmar] = useState(false);
 
@@ -21,9 +23,7 @@ export default function VotarView({ estado }) {
     <div className="contenedor">
       <header className="header">
         <span className="header-titulo">🗳️ Emite tu voto</span>
-        <span className="cuenta-chip" title={cuenta}>
-          {cuenta.slice(0, 6)}...{cuenta.slice(-4)}
-        </span>
+        <CuentaActiva cuenta={cuenta} onSalir={salir} />
       </header>
 
       {(error || txExitosa) && (
@@ -62,6 +62,11 @@ export default function VotarView({ estado }) {
               <p>
                 Votarás por: <strong>{candidatos.find((c) => c.id === seleccionado)?.nombre}</strong>
               </p>
+              <div>
+                <p>Votarás con la cuenta:</p>
+                <p className="cuenta-completa">{ethers.getAddress(cuenta)}</p>
+                <p className="nota">Si no es la tuya, pulsa «Salir» y conecta la tuya.</p>
+              </div>
               {!confirmando ? (
                 <button className="btn btn-primario btn-grande" onClick={() => setConfirmar(true)}>
                   Confirmar voto
