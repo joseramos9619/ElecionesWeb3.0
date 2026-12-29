@@ -49,6 +49,7 @@ test("con un solo voto lo anuncia en singular", () => {
   mostrarResultados([1], { urnasCerradas: true });
 
   expect(anuncioGanador()).toHaveTextContent("1 voto — Ganador oficial");
+  expect(screen.getByText("1 voto total")).toBeInTheDocument();
   expect(tituloEmpate()).not.toBeInTheDocument();
 });
 

@@ -72,7 +72,9 @@ export default function ResultadosView({ estado, onVolver, votoReciente }) {
       <div className="card">
         <div className="resultados-header">
           <h2 className="card-titulo">Conteo de votos</h2>
-          <span className="total-votos">{totalVotos} votos totales</span>
+          <span className="total-votos">
+            {totalVotos === 1 ? "1 voto total" : `${totalVotos} votos totales`}
+          </span>
         </div>
 
         {candidatos.length === 0 ? (
