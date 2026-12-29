@@ -54,17 +54,24 @@ test("la wallet sin autorizar ve «Sin acceso»", async () => {
   expect(await titulo("Sin acceso")).toBeInTheDocument();
 });
 
-test("con las urnas cerradas, el votante que no votó sigue viendo a los candidatos", async () => {
+const AVISO_SIN_VOTO =
+  "La elección terminó y no consta ningún voto de esta cuenta. Ya no se puede votar; estos son los resultados.";
+
+test("con las urnas cerradas, el votante que no votó ve los resultados (#15)", async () => {
   await conectar(VOTANTE, { votantesAutorizados: true, urnasCerradas: true });
 
-  expect(await screen.findAllByText("Ana")).not.toHaveLength(0);
+  expect(await screen.findByRole("heading", { name: "Conteo de votos" })).toBeInTheDocument();
+  expect(screen.getByText("Ana", { selector: ".barra-nombre" })).toBeInTheDocument();
+  expect(screen.getByText(AVISO_SIN_VOTO)).toBeInTheDocument();
+  expect(screen.queryByText(/Emite tu voto/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Ana/ })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Tu voto fue registrado/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Si compartes este equipo/)).not.toBeInTheDocument();
 });
 
-// Error conocido (#15): hoy se sigue mostrando la papeleta. Al arreglarlo, esta prueba
-// se pondrá en rojo: quitar entonces `.fails`.
-test.fails("con las urnas cerradas, el votante que no votó ve los resultados (#15)", async () => {
-  await conectar(VOTANTE, { votantesAutorizados: true, urnasCerradas: true });
-  await screen.findAllByText("Ana");
+test("con las urnas cerradas, quien ya votó ve que su voto consta", async () => {
+  await conectar(VOTANTE, { votantesAutorizados: true, urnasCerradas: true, yaVoto: true });
 
-  expect(screen.queryByRole("heading", { name: "Conteo de votos" })).toBeInTheDocument();
+  expect(await screen.findByText(/Tu voto fue registrado/)).toBeInTheDocument();
+  expect(screen.queryByText(AVISO_SIN_VOTO)).not.toBeInTheDocument();
 });

@@ -1200,6 +1200,20 @@ describe("operaciones por comprobar", () => {
     expect(avisos()).toEqual([]);
   });
 
+  test("con las urnas ya cerradas, quien vuelve ve los resultados y conserva el aviso (#15)", async () => {
+    const wallet = await entrar();
+    await interrumpir(wallet, votar);
+    wallet.eleccion.urnasCerradas = true;
+
+    await volverAEntrar(wallet, VOTANTE);
+
+    expect(screen.getByRole("heading", { name: "Conteo de votos" })).toBeInTheDocument();
+    expect(screen.getByText(/no consta ningún voto de esta cuenta/)).toBeInTheDocument();
+    expect(avisoALaVista()).toBeInTheDocument();
+    await userEvent.click(avisoALaVista());
+    expect(avisoALaVista()).not.toBeInTheDocument();
+  });
+
   test("guarda a la vez las de dos cuentas", async () => {
     const wallet = await entrar();
     await interrumpir(wallet, votar, OTRA);

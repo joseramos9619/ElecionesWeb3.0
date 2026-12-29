@@ -6,8 +6,8 @@ function textoVotos(n) {
   return n === 1 ? "1 voto" : `${n} votos`;
 }
 
-export default function ResultadosView({ estado, onVolver, votoReciente }) {
-  const { cuenta, candidatos, urnasCerradas, salir } = estado;
+export default function ResultadosView({ estado, onVolver, votoReciente, sinVotar }) {
+  const { cuenta, candidatos, urnasCerradas, error, limpiarMensajes, salir } = estado;
 
   const totalVotos = candidatos.reduce((s, c) => s + c.votos, 0);
   const maxVotos = Math.max(...candidatos.map((c) => c.votos), 1);
@@ -30,6 +30,20 @@ export default function ResultadosView({ estado, onVolver, votoReciente }) {
         </div>
         <CuentaActiva cuenta={cuenta} onSalir={salir} />
       </header>
+
+      {sinVotar && (
+        <>
+          {/* Puede ser el aviso de una operación que quizá se envió: no debe perderse */}
+          {error && (
+            <div className="alerta alerta-error" onClick={limpiarMensajes}>
+              {error} <span className="alerta-cerrar">✕</span>
+            </div>
+          )}
+          <p className="instruccion">
+            La elección terminó y no consta ningún voto de esta cuenta. Ya no se puede votar; estos son los resultados.
+          </p>
+        </>
+      )}
 
       {votoReciente && (
         <>
