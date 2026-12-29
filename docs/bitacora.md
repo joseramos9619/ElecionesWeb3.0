@@ -13,6 +13,35 @@ Formato de cada entrada:
 
 ---
 
+## 2026-12-29 (#15, resultados con las urnas cerradas)
+
+**Hecho:**
+
+- #6 mergeado en el PR #31.
+- #15 en `bugfix/15-resultados-urnas-cerradas`, en dos pasos. `049c972` muestra los resultados a quien no votó con las urnas cerradas. `293818e` vuelve a leer la elección cuando el contrato rechaza una operación.
+- Pruebas: frontend con 200 pruebas, todas pasan, y ya no queda ninguna `test.fails`. Contratos con 27 pruebas.
+- Rechazo comprobado contra un contrato real en un nodo local (con ethers, sin la web).
+- Pantalla del aviso vista en un navegador con datos de prueba. No se probó con MetaMask real.
+- Revisión de seguridad sin hallazgos críticos ni altos. Un hallazgo medio, corregido: tras «Ya emitiste tu voto» parecía darse por bueno el segundo intento.
+- Creado #32.
+
+**Decisiones:**
+
+- Volver a leer la elección solo cuando es seguro que la operación no se guardó. Ante la duda no se relee y se mantiene el aviso, porque la operación puede seguir pendiente (#17).
+
+**Pendiente:**
+
+- Abrir el PR de #15.
+- #8 y #17. Incluye: si el nodo no responde al releer, los botones quedan bloqueados, aunque «Salir» funciona.
+- #32.
+- Que «Sin acceso» muestre también los errores.
+- Corregir el comentario del contrato que dice que nadie puede ver por quién votó quién (con #11).
+- Alertas de Dependabot.
+- Desempate en el colegio.
+- #23 antes de #10.
+
+---
+
 ## 2026-12-29 (#6, empates y elecciones sin votos)
 
 **Hecho:**
