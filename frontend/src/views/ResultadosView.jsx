@@ -2,14 +2,17 @@ import CuentaActiva from "./CuentaActiva";
 
 const AVATARES = ["🎓", "📚", "🏆", "🌟", "🎯", "💡", "🔬", "🎨"];
 
+function textoVotos(n) {
+  return n === 1 ? "1 voto" : `${n} votos`;
+}
+
 export default function ResultadosView({ estado, onVolver, votoReciente }) {
   const { cuenta, candidatos, urnasCerradas, salir } = estado;
 
   const totalVotos = candidatos.reduce((s, c) => s + c.votos, 0);
   const maxVotos = Math.max(...candidatos.map((c) => c.votos), 1);
-  const ganador = urnasCerradas
-    ? candidatos.reduce((g, c) => (c.votos > (g?.votos ?? -1) ? c : g), null)
-    : null;
+  // maxVotos es 1 como mínimo: sin votos, nadie encabeza el conteo
+  const ganadores = urnasCerradas ? candidatos.filter((c) => c.votos === maxVotos) : [];
 
   return (
     <div className="contenedor">
@@ -37,18 +40,41 @@ export default function ResultadosView({ estado, onVolver, votoReciente }) {
         </>
       )}
 
-      {ganador && (
+      {ganadores.length === 1 && (
         <div className="card card-ganador">
-          <span className="ganador-corona">👑</span>
-          <h2 className="ganador-nombre">{ganador.nombre}</h2>
-          <p className="ganador-votos">{ganador.votos} votos — Ganador oficial</p>
+          <span className="ganador-corona" aria-hidden="true">👑</span>
+          <h2 className="ganador-nombre">{ganadores[0].nombre}</h2>
+          <p className="ganador-votos">{textoVotos(maxVotos)} — Ganador oficial</p>
+        </div>
+      )}
+
+      {ganadores.length > 1 && (
+        <div className="card card-ganador">
+          <span className="ganador-corona" aria-hidden="true">🤝</span>
+          <h2 className="ganador-nombre">Empate entre {ganadores.length} candidatos</h2>
+          <ul className="lista-candidatos">
+            {ganadores.map((c) => (
+              <li key={c.id} className="lista-item">
+                {c.nombre}
+              </li>
+            ))}
+          </ul>
+          <p className="ganador-votos">{textoVotos(maxVotos)} cada uno</p>
+        </div>
+      )}
+
+      {urnasCerradas && ganadores.length === 0 && (
+        <div className="card">
+          <p className="texto-apagado">Las urnas se cerraron sin votos, así que no hay ganador.</p>
         </div>
       )}
 
       <div className="card">
         <div className="resultados-header">
           <h2 className="card-titulo">Conteo de votos</h2>
-          <span className="total-votos">{totalVotos} votos totales</span>
+          <span className="total-votos">
+            {totalVotos === 1 ? "1 voto total" : `${totalVotos} votos totales`}
+          </span>
         </div>
 
         {candidatos.length === 0 ? (
@@ -60,7 +86,7 @@ export default function ResultadosView({ estado, onVolver, votoReciente }) {
               .sort((a, b) => b.votos - a.votos)
               .map((c, i) => {
                 const porcentaje = totalVotos > 0 ? Math.round((c.votos / totalVotos) * 100) : 0;
-                const esElGanador = ganador?.id === c.id;
+                const esElGanador = ganadores.includes(c);
                 return (
                   <div key={c.id} className="barra-fila">
                     <div className="barra-etiqueta">

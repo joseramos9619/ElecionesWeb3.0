@@ -73,7 +73,10 @@
   flex-direction: column;
   align-items: center;
   gap: 8px;
+  overflow-wrap: anywhere;
 }
+
+.card-ganador .lista-item { justify-content: center; }
 
 .card-titulo {
   font-size: 1rem;
