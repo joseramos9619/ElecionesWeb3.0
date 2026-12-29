@@ -40,6 +40,7 @@ export const errorWallet = (code, message = "fallo simulado") =>
  *
  * Los permisos imitan los de MetaMask 13.61.1. `redesPermitidas` son las redes en las que la
  * web tiene permiso sobre `cuenta`; vacía, no tiene ninguno y `eth_accounts` no la devuelve.
+ * `otras` son más cuentas con permiso: `eth_accounts` las devuelve detrás de `cuenta`.
  * `seleccionada` es una cuenta sin permiso elegida en MetaMask: no emite ningún evento.
  * Las ventanas de MetaMask se aceptan solas (para cancelarlas, `fallos`) y proponen la cuenta
  * con permiso o, si no hay, la seleccionada.
@@ -68,6 +69,7 @@ export function simularWallet({
     agregadas: [],
     cuenta,
     seleccionada: null,
+    otras: [],
     redesPermitidas: [],
     chainId,
     estadoRecibo: "0x1",
@@ -109,7 +111,7 @@ export function simularWallet({
   });
 
   const conectada = () => wallet.redesPermitidas.length > 0;
-  const cuentas = () => (conectada() && wallet.cuenta ? [wallet.cuenta] : []);
+  const cuentas = () => (conectada() && wallet.cuenta ? [wallet.cuenta, ...wallet.otras] : []);
   const principales = () => wallet.redes.filter((red) => red !== SEPOLIA);
   // Como MetaMask, solo avisa si cambia lo que ve la web
   const fijarPermiso = (redes) => {

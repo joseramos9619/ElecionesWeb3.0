@@ -7,8 +7,8 @@ import { ADMIN, VOTANTE, errorWallet, simularWallet } from "../pruebas/wallet";
 
 const SEPOLIA = "0xaa36a7";
 const OTRO = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
-const SIGUE_CONECTADO =
-  "Cerramos tu sesión, pero MetaMask sigue conectado a esta web. Desconéctala desde MetaMask.";
+const SIN_CONFIRMAR =
+  "Cerramos tu sesión, pero no pudimos confirmar que MetaMask se desconectara de esta web. Compruébalo en MetaMask.";
 const POR_COMPROBAR =
   "La sesión se cerró con una operación en curso. Puede haberse guardado: quien la envió debe comprobarlo en la actividad de MetaMask antes de repetirla.";
 const RETIRAR = "wallet_revokePermissions";
@@ -128,7 +128,7 @@ describe("salir (#24)", () => {
     ["la retirada falla", (wallet) => (wallet.fallos[RETIRAR] = errorWallet(-32601))],
     ["responde sin haber retirado", (wallet) => (wallet.respuestas[RETIRAR] = null)],
     ["no se puede comprobar", (wallet) => (wallet.fallos.eth_accounts = errorWallet(-32603))],
-  ])("si %s, avisa de que MetaMask sigue conectado", async (_caso, romper) => {
+  ])("si %s, avisa de que no pudo confirmar la desconexión", async (_caso, romper) => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const wallet = await entrar();
     romper(wallet);
@@ -136,7 +136,7 @@ describe("salir (#24)", () => {
     await salir();
     await reposar();
 
-    expect(avisos()).toEqual([SIGUE_CONECTADO]);
+    expect(avisos()).toEqual([SIN_CONFIRMAR]);
     esperarInicio();
 
     wallet.fallos = {};
@@ -146,7 +146,7 @@ describe("salir (#24)", () => {
     expect(avisos()).toEqual([]);
   });
 
-  test("el aviso de que sigue conectado no reaparece al cerrarse otra sesión", async () => {
+  test("el aviso de desconexión sin confirmar no reaparece al cerrarse otra sesión", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const wallet = await entrar();
     wallet.fallos[RETIRAR] = errorWallet(-32601);
@@ -158,7 +158,7 @@ describe("salir (#24)", () => {
     await act(() => wallet.cambiarCuenta(OTRO));
 
     expect(avisos()).toHaveLength(1);
-    expect(avisos()).not.toContain(SIGUE_CONECTADO);
+    expect(avisos()).not.toContain(SIN_CONFIRMAR);
   });
 
   test("desde otra red, espera a que responda el cambio y no deja su mensaje", async () => {

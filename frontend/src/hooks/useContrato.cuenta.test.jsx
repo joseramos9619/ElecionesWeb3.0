@@ -8,6 +8,10 @@ const HARDHAT = "0x7a69";
 const MAINNET = "0x1";
 const SEPOLIA = "0xaa36a7";
 const OTRA = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
+const CUENTA_ANTERIOR =
+  "Tu wallet sigue conectada con la cuenta anterior. Desconecta esta web desde la wallet y vuelve a conectar.";
+const POR_COMPROBAR =
+  "La sesión se cerró con una operación en curso. Puede haberse guardado: quien la envió debe comprobarlo en la actividad de MetaMask antes de repetirla.";
 const PEDIR = "wallet_requestPermissions";
 const CAMBIAR = "Cambiar a la red Hardhat local";
 const OTRA_RED = "MetaMask está en otra red. Esta elección usa la red Hardhat local.";
@@ -15,13 +19,14 @@ const CANCELADA = "Cancelaste la solicitud en MetaMask.";
 const PENDIENTE = "MetaMask tiene una solicitud pendiente. Abre la extensión y respóndela.";
 const CUENTA_SALIO = "Cerramos tu sesión porque la cuenta de MetaMask cambió o se desconectó. Vuelve a conectar.";
 const SIN_PERMISO =
-  "MetaMask no envió la operación porque esta cuenta no tiene permiso en la red Hardhat local. Recarga la página, conecta de nuevo y vuelve a intentarlo.";
+  "MetaMask no envió la operación porque esta cuenta no tiene permiso en la red Hardhat local. Pulsa «Salir», conecta de nuevo y vuelve a intentarlo.";
 
 const pulsar = (nombre) => userEvent.click(screen.getByRole("button", { name: nombre }));
 const conectar = () => pulsar("Conectar con MetaMask");
 const papeleta = () => screen.findByText(/Emite tu voto/);
 // La cuenta completa aparece en el título del recorte de la cabecera
 const cuentaEnPantalla = (cuenta) => screen.queryByTitle(cuenta.toLowerCase());
+const avisos = () => screen.queryAllByRole("alert").map((aviso) => aviso.textContent);
 const pedidos = (wallet, metodo) => wallet.pedidos.filter((pedido) => pedido === metodo);
 const conCadenas = ({ method, params }) => method === PEDIR && "endowment:permitted-chains" in params[0];
 
@@ -120,6 +125,47 @@ describe("cuenta al conectar (#24)", () => {
     await papeleta();
 
     expect(pedidos(wallet, PEDIR)).toHaveLength(1);
+    // MetaMask propone la cuenta que conserva el permiso, no la seleccionada
+    expect(cuentaEnPantalla(VOTANTE)).toBeInTheDocument();
+    expect(cuentaEnPantalla(OTRA)).not.toBeInTheDocument();
+  });
+
+  test("si no puede retirar el permiso ni pedir otra cuenta, explica cómo desconectar", async () => {
+    const wallet = abrirConOtraSeleccionada();
+    wallet.fallos.wallet_revokePermissions = errorWallet(-32601);
+    wallet.fallos[PEDIR] = errorWallet(-32601);
+
+    await conectar();
+
+    expect((await screen.findByRole("alert")).textContent).toBe(CUENTA_ANTERIOR);
+    expect(wallet.pedidos).not.toContain("eth_requestAccounts");
+    expect(screen.queryByText(/Emite tu voto/)).not.toBeInTheDocument();
+    expect(console.error).toHaveBeenCalled();
+
+    // La persona desconecta la web desde la wallet y sigue el mensaje
+    wallet.redesPermitidas = [];
+    await act(() => wallet.emitir("accountsChanged", []));
+    await pulsar("Reintentar");
+    await papeleta();
+
+    expect(cuentaEnPantalla(OTRA)).toBeInTheDocument();
+    expect(avisos()).toEqual([]);
+  });
+
+  test.each([
+    { caso: "se cancela", codigo: 4001, mensaje: CANCELADA },
+    { caso: "queda pendiente", codigo: -32002, mensaje: PENDIENTE },
+  ])("si la petición de solo la cuenta $caso, lo explica", async ({ codigo, mensaje }) => {
+    const wallet = abrirConOtraSeleccionada();
+    wallet.fallos.wallet_revokePermissions = errorWallet(-32601);
+    interceptar((solicitud) => {
+      if (solicitud.method === PEDIR) throw errorWallet(conCadenas(solicitud) ? -32601 : codigo);
+    });
+
+    await conectar();
+
+    expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+    expect(wallet.pedidos).not.toContain("eth_requestAccounts");
   });
 
   // La retirada responde bien pero no quita nada, y además falla la solicitud con la red
@@ -187,6 +233,40 @@ describe("cuenta al conectar (#24)", () => {
     wallet.fallos = {};
     await pulsar(CAMBIAR);
     await votar(wallet);
+  });
+});
+
+describe("varias cuentas con permiso (#24)", () => {
+  // La wallet concede las dos y pone delante OTRA
+  async function conectarConDos() {
+    const wallet = abrirApp({ cuenta: OTRA });
+    wallet.otras = [VOTANTE];
+    await conectar();
+    await papeleta();
+    return wallet;
+  }
+
+  test("entra, muestra y firma con la primera", async () => {
+    const wallet = await conectarConDos();
+
+    expect(cuentaEnPantalla(OTRA)).toBeInTheDocument();
+    expect(cuentaEnPantalla(VOTANTE)).not.toBeInTheDocument();
+    await votar(wallet);
+    expect(wallet.enviadas[0].from.toLowerCase()).toBe(OTRA.toLowerCase());
+  });
+
+  test("si antes de firmar cambia el orden sin evento, cierra la sesión y no envía", async () => {
+    const wallet = await conectarConDos();
+    await pulsar(/Ana/);
+    await pulsar("Confirmar voto");
+    wallet.cuenta = VOTANTE;
+    wallet.otras = [OTRA];
+
+    await pulsar("Firmar y emitir");
+
+    await vi.waitFor(() => expect(avisos()).toEqual([CUENTA_SALIO]));
+    expect(screen.queryByText(/Emite tu voto/)).not.toBeInTheDocument();
+    expect(wallet.pedidos).not.toContain("eth_sendTransaction");
   });
 });
 
@@ -315,6 +395,40 @@ describe("permiso por red (#26)", () => {
     await votar(wallet);
 
     expect(await screen.findByText(/No pudimos confirmar la operación/)).toBeInTheDocument();
+  });
+
+  // Lo que pide el mensaje del 4100
+  async function salirYConectar() {
+    await pulsar("Salir");
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Conectar con MetaMask" })).toBeEnabled());
+    await conectar();
+    await papeleta();
+  }
+
+  test("tras ese rechazo, salir y conectar permite votar", async () => {
+    const wallet = await votarSinPermiso();
+
+    await salirYConectar();
+
+    expect(avisos()).toEqual([]);
+    await votar(wallet);
+  });
+
+  test("seguir ese mensaje no borra el aviso de una operación anterior sin confirmar", async () => {
+    const wallet = abrirApp();
+    await conectar();
+    wallet.fallos.eth_getTransactionReceipt = errorWallet(-32603);
+    await votar(wallet);
+    await screen.findByText(/No pudimos confirmar la operación/);
+    wallet.fallos = {};
+    wallet.redesPermitidas = [MAINNET];
+    await pulsar("Firmar y emitir");
+    await screen.findByText(new RegExp("no tiene permiso"));
+
+    await salirYConectar();
+
+    expect(document.querySelector(".alerta-error").textContent).toBe(`${POR_COMPROBAR} ✕`);
+    expect(wallet.enviadas).toHaveLength(1);
   });
 
   test("tras ese rechazo, recargar y conectar permite votar", async () => {
