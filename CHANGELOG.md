@@ -4,6 +4,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+## [0.2.0] - 2026-12-29
+
+La conexión con MetaMask es más segura y sus errores se entienden: la web comprueba la red y pide la cuenta en cada conexión. Se corrigen los avisos de seguridad críticos y altos de las dependencias. El contrato no cambia, así que no hay que volver a desplegarlo. Todavía no hay despliegue público y el voto no es secreto.
+
 ### Agregado
 
 - Pruebas automáticas del frontend (`npm test` en `frontend/`), que no necesitan nodo ni MetaMask. Cubren qué pantalla ve cada rol, los resultados, la conexión y sus errores, y el voto (#7).
