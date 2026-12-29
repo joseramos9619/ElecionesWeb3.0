@@ -5,7 +5,7 @@ import { ethers } from "ethers";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
 import App from "../App";
 import { CONTRATO_ABI } from "../constants/contrato";
-import { VOTANTE, errorWallet, simularWallet } from "../pruebas/wallet";
+import { ADMIN, VOTANTE, errorWallet, simularWallet } from "../pruebas/wallet";
 
 const abi = new ethers.Interface(CONTRATO_ABI);
 const CANDIDATOS = [
@@ -240,5 +240,125 @@ describe("al votar", () => {
     expect(registrado()).toContain("action_rejected");
     expect(registrado()).not.toContain(WALLET_VOTANTE);
     expect(registrado()).not.toContain(abi.encodeFunctionData("emitirVoto", [1]));
+  });
+});
+
+describe("si la elección cambia con la pantalla abierta (#15)", () => {
+  const MOTIVO = "La eleccion ha finalizado";
+  const SIN_VOTO = /no consta ningún voto de esta cuenta/;
+  const RECHAZO_MINADO = /El contrato rechazó este envío/;
+
+  const rechazoAlEstimar = (motivo = MOTIVO) =>
+    Object.assign(errorWallet(3, `execution reverted: ${motivo}`), {
+      data: new ethers.Interface(["error Error(string)"]).encodeErrorResult("Error", [motivo]),
+    });
+
+  const lecturas = (wallet) => wallet.pedidos.filter((pedido) => pedido === "eth_call").length;
+
+  // ethers reutiliza durante 250 ms la respuesta a una lectura igual
+  const caducarLecturas = () => new Promise((resolver) => setTimeout(resolver, 300));
+
+  async function entrarYCerrar(opciones) {
+    espiarConsola();
+    const wallet = abrirApp(opciones);
+    await conectar();
+    await (opciones?.cuenta === ADMIN ? screen.findByText(/Panel Administrativo/) : papeleta());
+    await caducarLecturas();
+    return wallet;
+  }
+
+  test("si el contrato rechaza el voto al estimarlo, muestra los resultados y el motivo", async () => {
+    const wallet = await entrarYCerrar();
+    wallet.eleccion.urnasCerradas = true;
+    wallet.fallos.eth_estimateGas = rechazoAlEstimar();
+
+    await votarPor("Beto");
+
+    expect(await resultados()).toBeInTheDocument();
+    expect(screen.getByText(SIN_VOTO)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(MOTIVO))).toBeInTheDocument();
+    expect(wallet.enviadas).toEqual([]);
+  });
+
+  test("si el voto se revierte al minarse, muestra los resultados y lo explica", async () => {
+    const wallet = await entrarYCerrar({
+      alEnviar: (simulada) => {
+        simulada.eleccion.urnasCerradas = true;
+        simulada.estadoRecibo = "0x0";
+      },
+    });
+
+    await votarPor("Beto");
+
+    expect(await resultados()).toBeInTheDocument();
+    expect(screen.getByText(SIN_VOTO)).toBeInTheDocument();
+    expect(screen.getByText(RECHAZO_MINADO)).toBeInTheDocument();
+    expect(wallet.enviadas).toHaveLength(1);
+  });
+
+  test("si además falla la lectura, conserva el motivo y la papeleta sigue utilizable", async () => {
+    const wallet = await entrarYCerrar();
+    wallet.fallos.eth_estimateGas = rechazoAlEstimar();
+    wallet.fallos.eth_call = errorWallet(-32603);
+    const antes = lecturas(wallet);
+
+    await votarPor("Beto");
+
+    expect(await screen.findByRole("button", { name: "Firmar y emitir" })).toBeEnabled();
+    expect(lecturas(wallet)).toBeGreaterThan(antes);
+    expect(screen.getByText(new RegExp(MOTIVO))).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Ana/ })).toBeEnabled();
+  });
+
+  test.each([
+    { caso: "una cancelación", codigo: 4001, mensaje: CANCELADA },
+    { caso: "un fallo dudoso", codigo: -32603, mensaje: /No pudimos confirmar la operación/ },
+  ])("tras $caso no vuelve a leer el contrato", async ({ codigo, mensaje }) => {
+    const wallet = await entrarYCerrar();
+    wallet.eleccion.urnasCerradas = true;
+    wallet.fallos.eth_sendTransaction = errorWallet(codigo);
+    const antes = lecturas(wallet);
+
+    await votarPor("Beto");
+
+    expect(await screen.findByText(mensaje)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Firmar y emitir" })).toBeEnabled();
+    expect(lecturas(wallet)).toBe(antes);
+  });
+
+  test("si ya constaba un voto anterior, no da por bueno el intento rechazado", async () => {
+    const wallet = await entrarYCerrar();
+    wallet.eleccion.yaVoto = true;
+    wallet.fallos.eth_estimateGas = rechazoAlEstimar("Ya emitiste tu voto");
+
+    await votarPor("Beto");
+
+    expect(await resultados()).toBeInTheDocument();
+    expect(screen.getByText("Ya emitiste tu voto")).toBeInTheDocument();
+    expect(screen.getByText(/Este último intento no se guardó/)).toBeInTheDocument();
+    expect(screen.queryByText(/Tu voto fue registrado/)).not.toBeInTheDocument();
+  });
+
+  test("si el voto se guardó pero la lectura llega sin él, no dice que no consta", async () => {
+    await entrarYCerrar({ alEnviar: (simulada) => (simulada.eleccion.urnasCerradas = true) });
+
+    await votarPor("Beto");
+
+    expect(await resultados()).toBeInTheDocument();
+    expect(screen.getByText("¡Voto emitido con éxito!")).toBeInTheDocument();
+    expect(screen.queryByText(SIN_VOTO)).not.toBeInTheDocument();
+  });
+
+  test("un rechazo también actualiza el panel del administrador", async () => {
+    const wallet = await entrarYCerrar({ cuenta: ADMIN });
+    wallet.eleccion.urnasCerradas = true;
+    wallet.fallos.eth_estimateGas = rechazoAlEstimar();
+
+    await userEvent.type(screen.getByPlaceholderText("Nombre del candidato"), "Carla");
+    await pulsar("Agregar");
+
+    expect(await screen.findByText("Urnas cerradas")).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("Nombre del candidato")).not.toBeInTheDocument();
+    expect(screen.getByText(new RegExp(MOTIVO))).toBeInTheDocument();
   });
 });

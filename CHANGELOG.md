@@ -8,6 +8,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 - Con las urnas cerradas, un empate se muestra como empate, con todos los candidatos empatados. Antes se anunciaba como ganador al primer candidato registrado. Sin votos, la pantalla de resultados ya no anuncia ganador (#6).
 - Con un solo voto, los textos van en singular («1 voto») (#6).
+- Con las urnas cerradas, quien estaba autorizado y no votó ve los resultados y un aviso de que la elección terminó, en lugar de la papeleta (#15).
+- Si el contrato rechaza una operación, la web vuelve a leer la elección: si las urnas se cerraron con la papeleta abierta, pasa a los resultados con el motivo. Si ya constaba un voto anterior, dice que el último intento no se guardó (#15).
 
 ## [0.2.0] - 2026-12-29
 

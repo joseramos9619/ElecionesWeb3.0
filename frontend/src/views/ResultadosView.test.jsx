@@ -43,6 +43,8 @@ test("con las urnas cerradas anuncia como ganador al más votado", () => {
   expect(screen.getByText("6 votos totales")).toBeInTheDocument();
   expect(tituloEmpate()).not.toBeInTheDocument();
   expect(resaltados()).toEqual(["Beto"]);
+  // El aviso de quien no votó solo sale con `sinVotar`
+  expect(screen.queryByText(/no consta ningún voto/)).not.toBeInTheDocument();
 });
 
 test("con un solo voto lo anuncia en singular", () => {

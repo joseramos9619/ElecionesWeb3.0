@@ -6,8 +6,8 @@ function textoVotos(n) {
   return n === 1 ? "1 voto" : `${n} votos`;
 }
 
-export default function ResultadosView({ estado, onVolver, votoReciente }) {
-  const { cuenta, candidatos, urnasCerradas, salir } = estado;
+export default function ResultadosView({ estado, onVolver, votoReciente, sinVotar }) {
+  const { cuenta, candidatos, urnasCerradas, error, txExitosa, limpiarMensajes, salir } = estado;
 
   const totalVotos = candidatos.reduce((s, c) => s + c.votos, 0);
   const maxVotos = Math.max(...candidatos.map((c) => c.votos), 1);
@@ -31,11 +31,40 @@ export default function ResultadosView({ estado, onVolver, votoReciente }) {
         <CuentaActiva cuenta={cuenta} onSalir={salir} />
       </header>
 
+      {sinVotar && (
+        <>
+          {/* Puede ser el aviso de una operación que quizá se envió: no debe perderse */}
+          {error && (
+            <div className="alerta alerta-error" onClick={limpiarMensajes}>
+              {error} <span className="alerta-cerrar">✕</span>
+            </div>
+          )}
+          {/* Recién votado, la lectura puede llegar sin ese voto si el nodo va atrasado */}
+          {txExitosa ? (
+            <div className="alerta alerta-exito">{txExitosa}</div>
+          ) : (
+            <p className="instruccion">
+              La elección terminó y no consta ningún voto de esta cuenta. Ya no se puede votar; estos son los resultados.
+            </p>
+          )}
+        </>
+      )}
+
       {votoReciente && (
         <>
-          <div className="alerta alerta-exito">
-            ¡Tu voto fue registrado en la blockchain! Los resultados se actualizan en tiempo real.
-          </div>
+          {/* Con error, el voto que consta es uno anterior: no se da por bueno el último intento */}
+          {error ? (
+            <>
+              <div className="alerta alerta-error">{error}</div>
+              <p className="instruccion">
+                Ya constaba un voto de esta cuenta en la blockchain. Este último intento no se guardó.
+              </p>
+            </>
+          ) : (
+            <div className="alerta alerta-exito">
+              ¡Tu voto fue registrado en la blockchain! Los resultados se actualizan en tiempo real.
+            </div>
+          )}
           <p className="nota nota-centro">Si compartes este equipo, pulsa «Salir» antes de dejarlo.</p>
         </>
       )}

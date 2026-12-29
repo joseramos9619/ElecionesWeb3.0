@@ -23,7 +23,7 @@ Aun así, hay que confiar en el administrador para que autorice a las personas c
 | Rol               | Qué puede hacer                                                                 |
 | ----------------- | ------------------------------------------------------------------------------- |
 | **Administrador** | Registrar candidatos, autorizar votantes, cerrar las urnas y ver los resultados |
-| **Votante**       | Votar una vez y, después de votar, ver los resultados                           |
+| **Votante**       | Votar una vez y ver los resultados después de votar o con las urnas cerradas    |
 | **Sin autorizar** | Ver su dirección, para enviársela al administrador                              |
 
 El administrador es la wallet que despliega el contrato y no se puede cambiar. Una elección sigue estos pasos:
@@ -181,7 +181,7 @@ Si cambias las funciones o los eventos del contrato, actualiza también el ABI d
 ## Limitaciones conocidas
 
 - **Empates:** con las urnas cerradas, la web muestra a todos los candidatos empatados en el primer puesto, y sin votos no anuncia ganador. Ni la web ni el contrato desempatan: el contrato solo cuenta los votos. Cómo se resuelve un empate lo decide quien organiza la elección.
-- **Resultados:** aunque la pantalla dice «en vivo», los votos de otras personas solo aparecen al recargar la página.
+- **Resultados:** aunque la pantalla dice «en vivo», los votos de otras personas solo aparecen al recargar la página. Lo mismo pasa con el cierre de las urnas: se ve al recargar, al volver a conectar o si el contrato rechaza una operación.
 - **Red:** la web comprueba la red antes de leer la elección y antes de cada operación. No distingue dos nodos locales con el mismo identificador (`31337`), aunque uno esté en otro equipo. Si en la red elegida no hay contrato en la dirección configurada, avisa con «No encontramos la elección en la red…»; si hay otro contrato en esa misma dirección, no lo detecta.
 - **Cuentas:** «Conectar» pide a MetaMask la cuenta cada vez, pero no puede impedir que alguien con MetaMask desbloqueado elija otra cuenta guardada en él. Si cambias de cuenta en MetaMask con la web abierta y la nueva no tiene permiso para la web, la web sigue con la anterior, y las operaciones se firman con ella, hasta que pulses «Salir» o recargues la página (#24). Solo se ha probado con MetaMask 13.61.1. Ver [Votar en un equipo compartido](#votar-en-un-equipo-compartido).
 - **Operaciones sin confirmar:** si una operación pudo enviarse sin que la web lo confirme, aparece un aviso para comprobarla en MetaMask antes de repetirla. El aviso solo está en memoria: recargar la página lo borra. Puede salir aunque no se enviara nada, si el nodo falla justo antes de enviar, y podría retirarse antes de tiempo (#17).

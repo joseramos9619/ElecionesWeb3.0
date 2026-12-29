@@ -6,12 +6,16 @@ import ResultadosView from "./ResultadosView";
 const AVATARES = ["🎓", "📚", "🏆", "🌟", "🎯", "💡", "🔬", "🎨"];
 
 export default function VotarView({ estado }) {
-  const { cuenta, candidatos, cargando, error, txExitosa, yaVoto, emitirVoto, limpiarMensajes, salir } = estado;
+  const { cuenta, candidatos, cargando, error, txExitosa, yaVoto, urnasCerradas, emitirVoto, limpiarMensajes, salir } = estado;
   const [seleccionado, setSeleccionado] = useState(null);
   const [confirmando, setConfirmar] = useState(false);
 
   if (yaVoto) {
     return <ResultadosView estado={estado} votoReciente />;
+  }
+
+  if (urnasCerradas) {
+    return <ResultadosView estado={estado} sinVotar />;
   }
 
   const handleConfirmar = async () => {
