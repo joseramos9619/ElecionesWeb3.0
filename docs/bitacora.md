@@ -13,6 +13,25 @@ Formato de cada entrada:
 
 ---
 
+## 2026-12-29 (versión 0.2.0)
+
+**Hecho:**
+
+- #20 mergeado en el PR #30.
+- Versión `0.2.0` preparada en `release/0.2.0`: CHANGELOG y versión de `contracts` y `frontend`. El contrato no cambia desde la `0.1.0`.
+
+**Decisiones:**
+
+- Publicar antes de terminar la Fase 1, para que los arreglos de seguridad lleguen a `main`. La fase sigue abierta con #6, #8, #15, #16, #17 y #23.
+
+**Pendiente:**
+
+- Comprobar que se cierran las alertas de Dependabot tras publicar en `main`.
+- Seguir con #6, #15 y #8.
+- #23 antes de #10.
+
+---
+
 ## 2026-12-29 (#20, dependencias de los contratos)
 
 **Hecho:**
