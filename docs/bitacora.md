@@ -13,6 +13,29 @@ Formato de cada entrada:
 
 ---
 
+## 2026-12-29 (#6, empates y elecciones sin votos)
+
+**Hecho:**
+
+- 0.2.0 publicada (tag `v0.2.0`).
+- #6 en `bugfix/6-empates`: con las urnas cerradas, un empate se muestra con todos los candidatos empatados, y sin votos no se anuncia ganador. Con un solo voto, los textos van en singular.
+- Pruebas: frontend con 189 pruebas, 188 pasan y 1 fallo esperado (#15). Contratos con 27 pruebas.
+- Pantalla de resultados revisada en un navegador con datos de prueba, en escritorio y a 320 px. No se probó con MetaMask ni con una elección real.
+
+**Decisiones:**
+
+- La web muestra el empate, pero no lo resuelve. Una regla de desempate automática iría en el contrato y exigiría otro despliegue.
+
+**Pendiente:**
+
+- Abrir el PR de #6.
+- Decidir cómo se resuelve un empate en el colegio.
+- Comprobar que se cierran las alertas de Dependabot tras la 0.2.0.
+- #15 y #8.
+- #23 antes de #10.
+
+---
+
 ## 2026-12-29 (versión 0.2.0)
 
 **Hecho:**

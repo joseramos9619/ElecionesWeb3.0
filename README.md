@@ -180,7 +180,7 @@ Si cambias las funciones o los eventos del contrato, actualiza también el ABI d
 
 ## Limitaciones conocidas
 
-- **Empates:** con las urnas cerradas, la web muestra como ganador al primer candidato registrado entre los empatados, incluso si nadie votó. El conteo sí es correcto.
+- **Empates:** con las urnas cerradas, la web muestra a todos los candidatos empatados en el primer puesto, y sin votos no anuncia ganador. Ni la web ni el contrato desempatan: el contrato solo cuenta los votos. Cómo se resuelve un empate lo decide quien organiza la elección.
 - **Resultados:** aunque la pantalla dice «en vivo», los votos de otras personas solo aparecen al recargar la página.
 - **Red:** la web comprueba la red antes de leer la elección y antes de cada operación. No distingue dos nodos locales con el mismo identificador (`31337`), aunque uno esté en otro equipo. Si en la red elegida no hay contrato en la dirección configurada, avisa con «No encontramos la elección en la red…»; si hay otro contrato en esa misma dirección, no lo detecta.
 - **Cuentas:** «Conectar» pide a MetaMask la cuenta cada vez, pero no puede impedir que alguien con MetaMask desbloqueado elija otra cuenta guardada en él. Si cambias de cuenta en MetaMask con la web abierta y la nueva no tiene permiso para la web, la web sigue con la anterior, y las operaciones se firman con ella, hasta que pulses «Salir» o recargues la página (#24). Solo se ha probado con MetaMask 13.61.1. Ver [Votar en un equipo compartido](#votar-en-un-equipo-compartido).

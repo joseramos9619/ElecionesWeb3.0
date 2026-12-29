@@ -4,6 +4,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+### Corregido
+
+- Con las urnas cerradas, un empate se muestra como empate, con todos los candidatos empatados. Antes se anunciaba como ganador al primer candidato registrado. Sin votos, la pantalla de resultados ya no anuncia ganador (#6).
+- Con un solo voto, los textos van en singular («1 voto») (#6).
+
 ## [0.2.0] - 2026-12-29
 
 La conexión con MetaMask es más segura y sus errores se entienden: la web comprueba la red y pide la cuenta en cada conexión. Se corrigen los avisos de seguridad críticos y altos de las dependencias. El contrato no cambia, así que no hay que volver a desplegarlo. Todavía no hay despliegue público y el voto no es secreto.
