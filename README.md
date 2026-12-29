@@ -87,9 +87,9 @@ Navegador (React) → MetaMask → Red Ethereum → VotacionEscolar.sol
 
    Si ya tenías `frontend/.env` de antes, añade `VITE_CHAIN_ID`: no tiene valor por defecto.
 
-5. **Prepara MetaMask.** Agrega una red con la URL RPC `http://127.0.0.1:8545` y el identificador de cadena `31337`. Si no la agregas, la web ofrece hacerlo al cambiar de red (ver [Problemas frecuentes](#problemas-frecuentes)). Después importa con su clave privada la cuenta `#0`, que es la administradora, y alguna otra para votar.
+5. **Prepara MetaMask.** Agrega una red con la URL RPC `http://127.0.0.1:8545` y el identificador de cadena `31337`. Si no la agregas, la web ofrece hacerlo al cambiar de red (ver [Problemas frecuentes](#problemas-frecuentes)). Después importa con su clave privada la cuenta `#0`, que es la administradora, y alguna otra para votar. Si la web agrega la red por ti, MetaMask abre otra ventana para dar permiso a la cuenta en esa red: acéptala.
 
-   Estas claves son públicas: úsalas solo en la red local y nunca les envíes fondos reales.
+   Estas claves son de prueba y públicas: quien las conoce controla esa cuenta en cualquier red, incluidas Sepolia y las redes reales. No les envíes fondos reales en ningún caso.
 
 6. **Arranca la aplicación** y abre la dirección que muestre Vite. Normalmente es http://localhost:5173, pero Vite elige otro si ese puerto está ocupado:
 
@@ -100,7 +100,7 @@ Navegador (React) → MetaMask → Red Ethereum → VotacionEscolar.sol
 
 Con la cuenta `#0` verás el panel administrativo. Registra candidatos y autoriza la dirección de otra cuenta.
 
-Para votar con esa cuenta, conéctala primero a la web desde MetaMask, y comprueba que la web muestra su dirección antes de votar. Cambiar a una cuenta que nunca se conectó a la web puede dejar la web con la cuenta anterior (#24). Lo más seguro es usar un perfil de navegador por votante, cada uno con su MetaMask.
+Para votar con esa cuenta, sigue los pasos de [Votar en un equipo compartido](#votar-en-un-equipo-compartido).
 
 ### Con PM2 (opcional)
 
@@ -114,6 +114,20 @@ pm2 start ecosystem.config.js   # desde la raíz: arranca el nodo (contracts) y 
 - Las cuentas de prueba se muestran al arrancar el nodo. Para verlas, ejecuta `pm2 logs contracts --lines 200 --nostream`; si no aparecen, aumenta el número de líneas.
 - Reiniciar `contracts` borra la blockchain y obliga a desplegar el contrato otra vez.
 - Si el nodo falla, queda parado a propósito: PM2 no lo reinicia solo, para no perder el contrato sin avisar.
+
+## Votar en un equipo compartido
+
+Si varias personas votan desde el mismo equipo, cada una usa su propia cuenta y deja el equipo libre al terminar. Cada votante sigue estos pasos:
+
+1. En MetaMask, elige tu cuenta: la que el administrador autorizó.
+2. En la web, pulsa **Conectar con MetaMask**. MetaMask abre una ventana para elegir la cuenta y dar permiso a la red: confirma tu cuenta y deja marcada solo esa, aunque MetaMask permita marcar varias.
+3. Al elegir un candidato, la web muestra «Votarás con la cuenta» con la dirección completa. Compárala con la de tu cuenta en MetaMask antes de firmar.
+4. Pulsa **Confirmar voto** y después **Firmar y emitir**. Revisa también la cuenta en la ventana de MetaMask antes de aceptarla.
+5. Al terminar, pulsa **Salir** en la cabecera y bloquea MetaMask.
+
+Si no pulsas «Salir», la sesión queda abierta en la pestaña: quien llegue después puede ver tu papeleta y, si MetaMask sigue desbloqueado, votar con tu cuenta.
+
+La web no puede impedir que alguien con MetaMask desbloqueado elija cualquier cuenta guardada en él. Lo más seguro es usar un perfil de navegador por votante, cada uno con su MetaMask y su contraseña.
 
 ## Comandos
 
@@ -149,14 +163,15 @@ contracts/
   scripts/deploy.js               despliegue
   test/                           pruebas del contrato
 frontend/src/
-  hooks/useContrato.js            conexión con MetaMask, lecturas y transacciones
+  hooks/useContrato.js            conexión con MetaMask, permisos de cuenta y red, salida, lecturas y transacciones
   constants/contrato.js           dirección y ABI del contrato
   constants/red.js                red de la elección (VITE_CHAIN_ID) y datos para agregarla a MetaMask
   views/                          pantallas: conectar, administrar, votar y resultados
+  views/CuentaActiva.jsx          cuenta de la sesión y botón «Salir», en la cabecera
   App.test.jsx                    pruebas de la app
-  hooks/useContrato.test.jsx      pruebas de la conexión y las transacciones
+  hooks/useContrato*.test.jsx     pruebas de la conexión, la red, la cuenta, la salida y las transacciones
   views/*.test.jsx                pruebas de las pantallas
-  pruebas/                        configuración de Vitest y wallet simulada para las pruebas
+  pruebas/                        configuración de Vitest y wallet simulada, con los permisos de MetaMask
 docs/                             roadmap, bitácora y decisiones técnicas
 scripts/                          carga de etiquetas, milestones e issues en GitHub
 ```
@@ -168,7 +183,7 @@ Si cambias las funciones o los eventos del contrato, actualiza también el ABI d
 - **Empates:** con las urnas cerradas, la web muestra como ganador al primer candidato registrado entre los empatados, incluso si nadie votó. El conteo sí es correcto.
 - **Resultados:** aunque la pantalla dice «en vivo», los votos de otras personas solo aparecen al recargar la página.
 - **Red:** la web comprueba la red antes de leer la elección y antes de cada operación. No distingue dos nodos locales con el mismo identificador (`31337`), aunque uno esté en otro equipo. Si en la red elegida no hay contrato en la dirección configurada, avisa con «No encontramos la elección en la red…»; si hay otro contrato en esa misma dirección, no lo detecta.
-- **Cuentas:** cambiar a una cuenta de MetaMask que nunca se conectó a la web puede dejar la web con la cuenta anterior, y se puede votar con ella sin darse cuenta (#24). Hasta resolverlo, usa un perfil de navegador por votante.
+- **Cuentas:** «Conectar» pide a MetaMask la cuenta cada vez, pero no puede impedir que alguien con MetaMask desbloqueado elija otra cuenta guardada en él. Si cambias de cuenta en MetaMask con la web abierta y la nueva no tiene permiso para la web, la web sigue con la anterior, y las operaciones se firman con ella, hasta que pulses «Salir» o recargues la página (#24). Solo se ha probado con MetaMask 13.61.1. Ver [Votar en un equipo compartido](#votar-en-un-equipo-compartido).
 - **Operaciones sin confirmar:** si una operación pudo enviarse sin que la web lo confirme, aparece un aviso para comprobarla en MetaMask antes de repetirla. El aviso solo está en memoria: recargar la página lo borra. Puede salir aunque no se enviara nada, si el nodo falla justo antes de enviar, y podría retirarse antes de tiempo (#17).
 - **Costo:** cada voto es una transacción, así que cada votante necesita fondos para el gas de la red que se use.
 
@@ -176,12 +191,15 @@ Si cambias las funciones o los eventos del contrato, actualiza también el ABI d
 
 - **Aparece «Falta configurar la elección».** `VITE_CONTRACT_ADDRESS` o `VITE_CHAIN_ID` está vacía o no es válida. `VITE_CHAIN_ID` tiene que ser un número entero en decimal, como `31337`; en hexadecimal no sirve. Este aviso sale antes de abrir MetaMask. Pon en `frontend/.env` la dirección que mostró `npm run deploy:local` y la red del contrato, y reinicia Vite. Si ya tenías el archivo, añade `VITE_CHAIN_ID`.
 - **Aparece «No encontramos la elección en la red…».** La dirección de `VITE_CONTRACT_ADDRESS` no tiene contrato en la red indicada por `VITE_CHAIN_ID`. Comprueba que MetaMask está en esa red. Si ya lo está, es posible que el nodo se haya reiniciado: despliega el contrato de nuevo y actualiza la dirección.
-- **Aparece «MetaMask está en otra red».** Pulsa el botón «Cambiar a la red…». Si MetaMask no tiene esa red, la web intenta agregarla. Con la red local, la URL es `http://127.0.0.1:8545`, que solo funciona si el nodo corre en este mismo equipo. Sepolia viene incluida en MetaMask.
+- **Aparece «MetaMask está en otra red».** Pulsa el botón «Cambiar a la red…». Si MetaMask no tiene esa red, la web intenta agregarla. Con la red local, la URL es `http://127.0.0.1:8545`, que solo funciona si el nodo corre en este mismo equipo. Sepolia viene incluida en MetaMask. Después de agregarla, MetaMask abre otra ventana para dar permiso a tu cuenta en esa red: acéptala. Si la cancelas, la web lo indica y basta con pulsar «Reintentar».
 - **Aparece «Tu MetaMask no tiene la red…» o «No pudimos cambiar de red».** La web no pudo agregar la red o cambiarla. Cámbiala desde MetaMask (con los datos que dé el administrador, si hace falta) y vuelve a intentarlo.
-- **Aparece «La red o la cuenta cambió con una operación en curso».** Una operación pudo enviarse sin que la web lo confirme. Antes de repetirla, mira la actividad de MetaMask. El aviso desaparece al recargar la página, así que comprueba antes de recargar.
-- **La sesión se cierra al cambiar de cuenta o de red en MetaMask.** Es lo esperado: la web vuelve al inicio, con el aviso de la cuenta o de la red. Vuelve a conectar.
+- **Aparece «La sesión se cerró con una operación en curso».** La sesión se cerró mientras una operación podía estar enviada, así que puede haberse guardado. Antes de repetirla, mira la actividad de MetaMask. El aviso aparece también en la pantalla de conexión y desaparece al recargar la página, así que comprueba antes de recargar.
+- **La sesión se cierra al cambiar de red en MetaMask, o de cuenta si la nueva ya tenía permiso o se retiró el permiso.** La web vuelve al inicio con el aviso de la red o de la cuenta. Vuelve a conectar. Con una cuenta sin permiso, en cambio, la web sigue con la anterior: pulsa «Salir» o recarga la página y conecta de nuevo.
+- **Aparece «Tu wallet sigue conectada con la cuenta anterior».** La wallet conserva la cuenta anterior y no permite elegir otra desde la web. Desconecta esta web en la configuración de la wallet y vuelve a conectar.
+- **Aparece «MetaMask no envió la operación porque esta cuenta no tiene permiso…».** La cuenta no tiene permiso en la red de la elección. Puede pasar si la red se agregó a MetaMask después de dar permiso a la cuenta. Pulsa «Salir», conecta de nuevo y acepta la ventana.
+- **Aparece «Cerramos tu sesión, pero no pudimos confirmar que MetaMask se desconectara de esta web».** La web no pudo quitar el permiso de la cuenta. Desconecta esta web desde MetaMask antes de dejar el equipo.
 - **Aparece «No pudimos leer la elección».** No se pudo leer el contrato en la red elegida. Comprueba que el nodo (`npm run node`) sigue en marcha, que MetaMask usa la red `31337` y que la dirección es la actual. Después pulsa «Reintentar».
-- **«Sin acceso»** solo aparece cuando la wallet conectada no está autorizada ni ha votado. Si ves esa pantalla, comunica la dirección que muestra al administrador. Los errores de conexión ya no se muestran así: aparecen en la pantalla de conexión, con «Reintentar». La cuenta administradora nunca ve «Sin acceso», porque entra siempre al panel administrativo.
+- **«Sin acceso»** solo aparece cuando la wallet conectada no está autorizada ni ha votado. Si ves esa pantalla, comunica la dirección que muestra al administrador. Si la dirección no es la tuya, pulsa «Salir» y conecta la tuya. Los errores de conexión ya no se muestran así: aparecen en la pantalla de conexión, con «Reintentar». La cuenta administradora nunca ve «Sin acceso», porque entra siempre al panel administrativo.
 - **Todo dejó de funcionar al reiniciar la blockchain local.** El nodo no guarda datos. Despliega el contrato de nuevo, actualiza `VITE_CONTRACT_ADDRESS` y reinicia Vite. Si MetaMask rechaza las transacciones, borra los datos de actividad de la cuenta en su configuración avanzada.
 
 ## Contribuir

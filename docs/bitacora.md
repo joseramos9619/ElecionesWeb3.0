@@ -13,6 +13,29 @@ Formato de cada entrada:
 
 ---
 
+## 2026-12-29 (#24 y #26, cambio de cuenta y permiso de la red)
+
+**Hecho:**
+
+- #24 y #26 en `bugfix/24-cambio-de-cuenta`. «Conectar» retira el permiso anterior y pide la cuenta y la red juntas, así que MetaMask pregunta cada vez. Botón «Salir» en la cabecera, que retira el permiso de la cuenta. Antes de firmar el voto se ve la dirección completa, y tras votar, un recordatorio de «Salir». Si MetaMask rechaza el envío por falta de permiso, un mensaje lo explica.
+- Probado con MetaMask 13.61.1 real y un nodo local, con un perfil temporal: aviso de otra red, cancelar, agregar la red, votar tras agregarla, entrar y votar con la cuenta elegida, salir desde la papeleta (también con la firma abierta y desde otra red), mensaje de falta de permiso y una pantalla de 320 px. Esto cierra también lo pendiente del #5 en cuanto a la red: aviso, cambio, alta y cancelación.
+- No probado: móvil, varias cuentas marcadas a la vez en MetaMask y otras wallets. Los textos del último commit de seguridad («no pudimos confirmar que MetaMask se desconectara» y «Tu wallet sigue conectada con la cuenta anterior») solo se comprobaron con la wallet simulada. En Sepolia se comprobó a mano el permiso, sin enviar nada.
+- Pruebas: 183, de las que 180 pasan y 3 son fallos esperados (#6 y #15). Contratos: 27. Revisión de seguridad sin hallazgos críticos ni altos.
+- Documentación: README, CHANGELOG, [0004](decisiones/0004-permiso-de-la-cuenta.md) y [0003](decisiones/0003-validacion-de-la-red.md), que se actualizó.
+
+**Decisiones:**
+
+- El permiso de la cuenta se retira y se vuelve a pedir en cada conexión, sin recargar la página. Ver [0004](decisiones/0004-permiso-de-la-cuenta.md). Con ella se resuelve el límite de cuentas que quedó en la [0003](decisiones/0003-validacion-de-la-red.md).
+
+**Pendiente:**
+
+- Abrir el PR de #24 y #26 hacia `develop`.
+- #20 y las alertas de Dependabot. Las del frontend ya están resueltas en `develop` y se cierran al publicar en `main`.
+- #8: el texto «en tiempo real» de la pantalla de resultados no es cierto.
+- Probar en el móvil, con varias cuentas marcadas a la vez en MetaMask y con otras wallets.
+
+---
+
 ## 2026-12-27 (#5, red de MetaMask)
 
 **Hecho:**
