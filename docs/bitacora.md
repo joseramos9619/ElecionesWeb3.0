@@ -13,6 +13,29 @@ Formato de cada entrada:
 
 ---
 
+## 2026-12-29 (#20, dependencias de los contratos)
+
+**Hecho:**
+
+- #27 mergeado, con los #24 y #26 cerrados.
+- #20 en `feature/20-dependencias-contracts`, en dos pasos. `d4361ea` actualiza las dependencias con avisos. `79b5a20` añade `overrides` para `lodash`, `serialize-javascript` y `tmp`. `npm audit` pasa de 50 avisos (2 críticos y 20 altos) a 31, ninguno crítico ni alto. Con `--omit=dev` no queda ninguno.
+- Pruebas: instalación limpia, compilación desde cero, 27 pruebas en Node 20, 22 y 26 (normal y en paralelo), nodo y despliegue en local. No probado: Sepolia y Node 24.
+- Revisión de seguridad sin hallazgos críticos, altos ni medios: los 583 paquetes instalados tienen firma válida del registro de npm. El README aconseja ahora exportar `PRIVATE_KEY` solo al desplegar.
+- Creados #28 (migrar a Hardhat 3) y #29 (dejar de guardar en git los archivos que genera Hardhat).
+
+**Decisiones:**
+
+- Seguir en Hardhat 2 y corregir las dependencias indirectas con `overrides`, sin `npm audit fix --force`. Ver [0005](decisiones/0005-hardhat-2-y-dependencias.md).
+
+**Pendiente:**
+
+- Abrir el PR de #20 hacia `develop`.
+- Publicar la 0.2.0 en `main`, que cerrará las alertas de Dependabot ya resueltas.
+- #6, #15 y #8.
+- #23 antes de #10.
+
+---
+
 ## 2026-12-29 (#24 y #26, cambio de cuenta y permiso de la red)
 
 **Hecho:**

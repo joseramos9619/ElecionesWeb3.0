@@ -16,6 +16,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 - Nueva variable obligatoria `VITE_CHAIN_ID` en `frontend/.env`, con la red de la elección en decimal (por ejemplo, `31337` en local). Quien ya tenga `frontend/.env` debe añadirla (#5).
 - Si cambias de red en MetaMask estando conectado a la web, la sesión se cierra y la web vuelve al inicio, en lugar de recargar la página (#5). Lo mismo pasa al cambiar de cuenta, pero solo si la nueva ya tenía permiso o se retiró el permiso; con una cuenta sin permiso, la web sigue con la anterior (#24).
 - «Conectar» pide la cuenta y la red en cada conexión, así que MetaMask abre una ventana más (#24, #26).
+- Para `contracts/` se recomienda Node 22 o 24: Hardhat 2.30.0 declara compatibles esas versiones (#20).
 
 ### Corregido
 
@@ -29,6 +30,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 ### Seguridad
 
 - Dependencias del frontend actualizadas: `npm audit` pasa de 15 avisos (2 críticos, 7 altos y 6 moderados) a ninguno. No hay cambios en el uso de la web (#19).
+- Dependencias de `contracts/` actualizadas: `npm audit` pasa de 50 avisos (2 críticos y 20 altos) a 31, ninguno crítico ni alto. Son herramientas de desarrollo y el contrato no cambia (#20).
 
 ## [0.1.0] - 2026-12-24
 
