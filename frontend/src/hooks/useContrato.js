@@ -126,14 +126,17 @@ const sinPermiso = (e) =>
 
 const motivoEnTexto = (e) => e?.message?.match(/reverted with reason string '(.+?)'/)?.[1];
 
+// No se guardó: falló al estimar, antes de enviarse, o el contrato la rechazó. La elección pudo cambiar desde que se leyó
+const rechazadaPorContrato = (e) =>
+  !!motivoEnTexto(e) || (e?.code === "CALL_EXCEPTION" && (!!e.receipt || e.action === "estimateGas"));
+
 // Solo en estos casos consta que la operación no queda pendiente ni se guardó.
 // Ante cualquier otro fallo puede haberse enviado
 const falloDefinitivo = (e) =>
   e?.code === "ACTION_REJECTED" ||
   rechazadaPorChainId(e) ||
   sinPermiso(e) ||
-  !!motivoEnTexto(e) ||
-  (e?.code === "CALL_EXCEPTION" && (!!e.receipt || e.action === "estimateGas"));
+  rechazadaPorContrato(e);
 
 function mensajeTransaccion(e) {
   if (e?.code === "ACTION_REJECTED") return MENSAJE_CANCELADA;
@@ -366,6 +369,10 @@ export function useContrato() {
   async function ejecutarTx(metodo, args, mensajeExito) {
     const estaSesion = sesion.current;
     const terminada = () => estaSesion !== sesion.current;
+    const releer = async () => {
+      const leidos = await leerEstado(contrato, cuenta);
+      if (!terminada()) setDatos(leidos);
+    };
     // Antes de cualquier espera, para que no se pueda pulsar dos veces
     setCargando(true);
     setError(null);
@@ -398,8 +405,7 @@ export function useContrato() {
       retirarAviso(estaSesion.cuenta);
       setTxExitosa(mensajeExito);
       try {
-        const leidos = await leerEstado(contrato, cuenta);
-        if (!terminada()) setDatos(leidos);
+        await releer();
       } catch (e) {
         registrarError(e);
         if (!terminada()) setError("La operación se guardó, pero no pudimos actualizar los datos. No la repitas: recarga la página.");
@@ -408,6 +414,15 @@ export function useContrato() {
       registrarError(e);
       if (estaSesion.enCurso && !falloDefinitivo(e)) estaSesion.sinConfirmar = true;
       if (!terminada()) setError(estaSesion.enCurso ? mensajeTransaccion(e) : MENSAJE_SIN_COMPROBAR);
+      if (estaSesion.enCurso && rechazadaPorContrato(e)) {
+        // El rechazo es seguro: «Salir» durante la lectura no debe dejar nada por comprobar
+        estaSesion.enCurso = false;
+        try {
+          await releer();
+        } catch (otro) {
+          registrarError(otro); // en pantalla queda el motivo del rechazo
+        }
+      }
     } finally {
       estaSesion.enCurso = false;
       if (!terminada()) setCargando(false);

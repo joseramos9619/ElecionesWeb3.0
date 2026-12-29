@@ -212,5 +212,31 @@ describe("salir (#24)", () => {
       expect(avisos()).toEqual(esperados);
       esperarInicio();
     });
+
+    // El contrato ya dijo que no: no queda nada por comprobar
+    test("no avisa si sale durante la relectura tras un rechazo", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      if (sinDestruir) vi.spyOn(ethers.BrowserProvider.prototype, "destroy").mockImplementation(() => {});
+      const wallet = await entrar();
+      await pulsar(/Ana/);
+      await pulsar("Confirmar voto");
+      wallet.fallos.eth_estimateGas = Object.assign(errorWallet(3, "execution reverted"), {
+        data: new ethers.Interface(["error Error(string)"]).encodeErrorResult("Error", ["La eleccion ha finalizado"]),
+      });
+      const antes = veces(wallet, "eth_call");
+      // ethers reutiliza durante 250 ms la respuesta a una lectura igual
+      await act(() => new Promise((resolver) => setTimeout(resolver, 300)));
+      const soltar = pausar(wallet, "eth_call");
+      await pulsar("Firmar y emitir");
+      await vi.waitFor(() => expect(veces(wallet, "eth_call")).toBeGreaterThan(antes));
+      delete wallet.pausas.eth_call;
+
+      await salir();
+      expect(avisos()).toEqual([]);
+      await soltar();
+
+      expect(avisos()).toEqual([]);
+      esperarInicio();
+    });
   });
 });
